@@ -68,7 +68,7 @@ body.playing #tools.awake,body.playing #tools:hover,body.playing #tools:focus-wi
 <div id="count"><span id="num" aria-hidden="true"></span><span id="said" role="status"></span></div>
 <section id="title" class="screen on">
   <h1>Nagé</h1>
-  <p><span class="mouse">Move the mouse to lead. Hold W or ↑ to swim faster, S or ↓ to slow down.</span><span class="touch">Touch to lead. Slide a second finger up to swim faster, down to slow down.</span></p>
+  <p><span class="mouse">Move the mouse to lead. Scroll up or hold W to swim faster, scroll down or hold S to slow down.</span><span class="touch">Touch to lead. Slide a second finger up to swim faster, down to slow down.</span></p>
   <p class="turn">Turn your phone sideways for the best view.</p>
   <button id="begin" disabled>Filling the sea…</button>
 </section>
@@ -1852,6 +1852,8 @@ addEventListener('keyup', e => { input.up.delete(e.code); input.down.delete(e.co
 const release = () => { input.up.clear(); input.down.clear(); input.steer = input.throttle = null; level(); };
 addEventListener('blur', release);
 let toolTimer; function wakeTools(e) { if (e && (e.clientY > innerHeight * .3 || e.clientX < innerWidth * .55)) return; $('tools').classList.add('awake'); clearTimeout(toolTimer); toolTimer = setTimeout(() => $('tools').classList.remove('awake'), 3000); }
+/* scroll up to swim faster, down to slow down: about twelve notches from slowest to fastest */
+addEventListener('wheel', e => { if (state !== 'play' || e.ctrlKey || !e.deltaY) return; const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1); setCruise(me.cruise - clamp(d, -240, 240) * .0008); }, { passive: true });
 let speedTimer; function setCruise(v) { me.cruise = clamp(v, 0, 1); $('speed').firstElementChild.style.transform = `scaleX(${me.cruise})`; $('speed').style.opacity = .85; clearTimeout(speedTimer); speedTimer = setTimeout(() => $('speed').style.opacity = 0, 1200); }
 
 /* ---------- the swimmer ---------- */
@@ -1860,44 +1862,109 @@ const me = { p: V3(), d: V3(0, 0, 1), yaw: 0, pitch: 0, roll: 0, turn: 0, cruise
 /* ---------- leaping out of the water ---------- */
 const HALF = mix(SPEED_MIN, SPEED_MAX, Math.pow(.5, 1.25)); // the diver's speed with the bar at its middle
 const jump = (() => {
-  const G = 16, TRICKS = ['front flip', 'back flip', 'spin', 'twirl', 'corkscrew', 'swan dive'], q1 = new THREE.Quaternion(), X = V3(1, 0, 0), Z = V3(0, 0, 1), eu = new THREE.Euler(0, 0, 0, 'YXZ');
-  let j = null, armed = true, bag = [], last = null, since = 9, cam = 0, wet = 0, w = 0, pose = null, count = 0;
-  /* [shoulder x, shoulder out, elbow, thigh, knee, ankle, spine, neck, legs apart] */
-  const POSE = { dive: [-2.75, -.12, 0, .04, 0, .1, -.05, -.1, 0], tuck: [-1.15, .1, -1.25, -1.75, 2.05, .3, .5, .45, .1], arch: [-2.5, .45, -.15, .4, .45, .3, -.42, -.35, .1], wide: [0, 1.5, 0, .08, .05, .15, -.16, -.2, .16], tight: [-.75, -.1, -2, 0, 0, .1, 0, 0, 0] };
-  const SHAPE = { 'front flip': 'tuck', 'back flip': 'arch', spin: 'tight', twirl: 'wide', corkscrew: 'tight', 'swan dive': 'wide' };
+  const G = 16, TRICKS = ['front flip', 'back flip', 'spin', 'twirl', 'corkscrew', 'swan dive'], eu = new THREE.Euler(0, 0, 0, 'YXZ'), q0 = new THREE.Quaternion(), v0 = V3(0, 0, 0), v1 = V3(0, 0, 0);
+  let j = null, armed = true, bag = [], last = null, since = 9, cam = 0, wet = 0, count = 0;
+
+  /* ----- choreography -----
+     Each trick is a few key moments [time 0-1, joints]; a joint that is not named keeps its last value. [a, b] = leading side, trailing side.
+     arms:  sx raise (-2.8 overhead), so out to the side, st turn inward, el elbow     legs: hp hip (- is knee to chest), kn knee, an ankle, ap apart
+     body:  sp spine curl (- is arched), sd side bend, tw twist, nk nod, nb head tilt, nt head turn     c: how compact the body is, which sets how fast it turns */
+  const SIDE = ['sx', 'so', 'st', 'el', 'hp', 'kn', 'an', 'ap'], MID = ['sp', 'sd', 'tw', 'nk', 'nb', 'nt', 'c'];
+  const REST = { sx: -2.6, so: -.08, st: 0, el: -.2, hp: .1, kn: .15, an: .1, ap: .02, sp: -.08, sd: 0, tw: 0, nk: -.12, nb: 0, nt: 0, c: 0 };
+  const LAST_KICK = { hp: [.02, .26], kn: [.12, .5], sp: -.16, nk: -.24 }, ENTRY = { sx: -2.86, so: -.19, st: 0, el: -.03, hp: .05, kn: .03, an: .12, ap: -.01, sp: -.05, sd: 0, tw: 0, nk: .1, nb: 0, nt: 0, c: 0 };
+  const PLAN = {
+    'front flip': [[0, LAST_KICK], [.1, { sx: [-2.75, -2.6], so: .22, el: -.3, hp: .22, kn: [.4, .3], sp: -.3, nk: -.3 }], [.2, { sx: [-1.8, -1.95], el: [-.7, -.5], hp: [-.95, -.75], kn: [1.2, .95], sp: .42, nk: .35, c: .35 }],
+      [.31, { sx: [-.95, -1.1], so: .16, st: .35, el: [-1.15, -1], hp: [-2.02, -1.88], kn: [2.2, 2.05], an: -.12, ap: .1, sp: .82, nk: .55, c: 1 }], [.56, { sx: [-1, -1.08], hp: [-2.06, -1.95], kn: [2.24, 2.14], sp: .86, nk: .42, c: 1 }],
+      [.68, { sx: [-1.25, -1.4], so: .5, st: .1, el: [-.6, -.45], hp: [-.8, -1], kn: [.62, .85], an: .08, sp: .22, nk: -.22, c: .3 }], [.79, { sx: [-1.95, -1.8], so: [.85, 1], el: -.28, hp: [.1, -.05], kn: [.14, .2], sp: -.2, nk: -.32, c: 0 }], [.88, ENTRY]],
+    'back flip': [[0, LAST_KICK], [.13, { sx: -2.85, so: [.3, .22], el: -.2, hp: .3, kn: [.3, .42], sp: -.42, nk: -.48 }], [.28, { sx: [-1.75, -1.95], so: [.5, .4], el: [-.75, -.6], hp: [-1.25, -.85], kn: [1.5, 1.15], ap: .06, sp: .05, nk: -.38, c: .5 }],
+      [.4, { sx: [-1.05, -1.2], so: .2, st: .3, el: [-1, -.85], hp: [-1.82, -1.6], kn: [2, 1.8], an: -.05, sp: .5, nk: -.12, c: 1 }], [.53, { sx: [-1.1, -1.25], hp: [-1.55, -1.2], kn: [1.6, 1.25], sp: .3, nk: -.3, c: .8 }],
+      [.67, { sx: -1.5, so: [1.3, 1.42], st: 0, el: [-.3, -.22], hp: [-.15, .2], kn: [.2, .3], an: .12, sp: -.3, nk: -.42, c: .5 }], [.79, { sx: [-2.1, -1.95], so: [.8, .9], hp: [.12, .2], kn: .12, sp: -.22, nk: -.2, c: .35 }], [.89, ENTRY]],
+    spin: [[0, LAST_KICK], [.12, { sx: [-1.9, -2.4], so: [.95, .7], el: -.3, hp: .1, kn: .2, sp: -.18, nk: -.2, tw: -.3, nt: -.15 }], [.24, { sx: [-1.35, -2.6], so: [.25, .2], st: [.95, .3], el: [-1.4, -.5], hp: [-.7, .06], kn: [1.25, .08], ap: [.24, 0], tw: .36, nt: .5, sp: -.06, nk: -.08, c: .7 }],
+      [.38, { sx: [-1.15, -2.78], so: [.02, -.05], st: [1.15, .4], el: [-1.75, -.42], hp: [-.95, .04], kn: [1.55, .06], ap: [.3, 0], tw: .16, nt: .3, sp: -.04, nk: -.04, c: 1 }], [.56, { sx: [-1.2, -2.72], el: [-1.65, -.5], hp: [-.85, .05], kn: [1.42, .08], tw: .1, nt: .34, c: 1 }],
+      [.7, { sx: [-1.55, -2.1], so: [.9, 1.1], st: [.2, 0], el: [-.5, -.3], hp: [-.2, .1], kn: [.4, .2], ap: .06, tw: -.08, nt: .05, sp: .12, nk: .2, c: .2 }], [.82, { sx: [-2.2, -2.4], so: [.55, .45], el: -.2, hp: [-.08, .06], kn: .14, tw: 0, nt: 0, sp: .06, nk: .1, c: 0 }], [.89, ENTRY]],
+    twirl: [[0, LAST_KICK], [.14, { sx: [-1.7, -1.9], so: [1.35, 1.2], el: -.2, hp: [.22, .05], kn: [.32, .16], sp: -.26, nk: -.3, tw: -.26, nt: -.1 }], [.28, { sx: [-1.35, -2.35], so: [.8, .75], st: [.55, 0], el: [-.75, -.3], hp: [-.22, .26], kn: [.3, .42], ap: .07, tw: .4, nt: .5, sd: .12, sp: -.12, nk: -.14, c: .45 }],
+      [.44, { sx: [-1.2, -2.65], so: [.3, .35], st: [.9, .1], el: [-1.2, -.38], hp: [.24, -.2], kn: [.42, .24], tw: .2, nt: .36, sd: -.1, sp: -.2, c: .85 }], [.6, { sx: [-1.45, -2.2], so: [.95, .9], st: [.35, 0], el: [-.6, -.3], hp: [-.12, .22], kn: [.2, .36], tw: .12, nt: .26, sd: .08, sp: -.22, nk: -.2, c: .5 }],
+      [.75, { sx: [-1.75, -1.9], so: [1.3, 1.2], st: 0, el: -.18, hp: [.12, .06], kn: .16, ap: .03, tw: -.1, nt: 0, sd: 0, sp: -.18, nk: -.16, c: 0 }], [.88, ENTRY]],
+    corkscrew: [[0, LAST_KICK], [.12, { sx: [-2.6, -2.8], so: [.5, .3], el: -.25, hp: .24, kn: [.36, .26], sp: -.3, nk: -.3, tw: -.24 }], [.25, { sx: [-1.6, -2.5], so: [.35, .5], st: [.8, 0], el: [-.95, -.4], hp: [-.6, -.42], kn: [.4, .3], sp: .34, nk: .24, tw: .34, nt: .42, sd: .14, c: .5 }],
+      [.4, { sx: [-1.1, -1.35], so: [.02, .1], st: [1.1, 1], el: [-1.7, -1.5], hp: [-.3, -.12], kn: [.34, .16], sp: .14, nk: .12, tw: .2, nt: .34, sd: .06, c: 1 }], [.57, { sx: [-1.15, -1.3], el: [-1.6, -1.65], hp: [-.12, -.22], kn: [.18, .3], sp: .08, nk: 0, tw: .1, nt: .3, sd: -.05, c: 1 }],
+      [.71, { sx: [-1.6, -1.45], so: [1.05, 1.2], st: [.1, .2], el: [-.4, -.5], hp: [.04, -.1], kn: [.12, .2], sp: -.12, nk: -.26, tw: -.06, nt: 0, sd: 0, c: .2 }], [.81, { sx: -2.1, so: .75, st: 0, el: -.22, hp: .1, sp: -.16, nk: -.2, tw: 0, c: 0 }], [.89, ENTRY]],
+    'swan dive': [[0, LAST_KICK], [.12, { sx: -2.55, so: [.3, .36], el: -.28, hp: [.24, .16], kn: [.4, .24], sp: -.24, nk: -.3 }], [.3, { sx: [-1.75, -1.65], so: [1.42, 1.34], el: [-.2, -.26], hp: [.2, .3], kn: [.16, .32], ap: .03, sp: -.36, nk: -.42, sd: .04 }],
+      [.5, { sx: [-1.5, -1.45], so: [1.68, 1.62], el: [-.1, -.14], hp: [.26, .2], kn: [.24, .14], sp: -.42, nk: -.36, sd: -.03 }], [.66, { sx: [-1.62, -1.7], so: [1.52, 1.44], el: -.18, hp: [.14, .2], kn: [.1, .2], sp: -.26, nk: -.12, sd: 0 }], [.8, { sx: [-2.2, -2.1], so: [.8, .9], el: -.24, hp: [-.04, .04], kn: .1, sp: .06, nk: .14 }], [.89, ENTRY]]
+  };
+  const COLS = [...SIDE.map(k => [k, 0]), ...SIDE.map(k => [k, 1]), ...MID.map(k => [k, 0])], NC = COLS.length, CC = NC - 1;
+  /* smooth curves through the key moments that never swing past them */
+  const tracks = {}; for (const t in PLAN) { let now = { ...REST }; const ks = [...PLAN[t], [1.1, ENTRY]], ts = ks.map(k => k[0]), vs = ks.map(k => { now = { ...now, ...k[1] }; return COLS.map(([n, i]) => Array.isArray(now[n]) ? now[n][i] : now[n]); });
+    const ms = vs.map((v, i) => v.map((y, c) => { if (!i || i === vs.length - 1) return 0; const a = (y - vs[i - 1][c]) / (ts[i] - ts[i - 1]), b = (vs[i + 1][c] - y) / (ts[i + 1] - ts[i]); return a * b <= 0 ? 0 : 2 * a * b / (a + b); })); tracks[t] = { ts, vs, ms }; }
+  function at({ ts, vs, ms }, u, c) { let i = 0; while (i < ts.length - 2 && u >= ts[i + 1]) i++; const h = ts[i + 1] - ts[i], t = clamp((u - ts[i]) / h, 0, 1), a = t * t, b = a * t; return (2 * b - 3 * a + 1) * vs[i][c] + (b - 2 * a + t) * h * ms[i][c] + (3 * a - 2 * b) * vs[i + 1][c] + (b - a) * h * ms[i + 1][c]; }
+  /* a body in the air turns faster the tighter it is held: add that up once, so the turn still ends exactly on time */
+  function prepare() { const k = tracks[j.trick], n = 60, sum = [0]; for (let i = 0; i < n; i++) { const u = (i + .5) / n; sum.push(sum[i] + smooth(.02, .2, u) * (1 - smooth(.74, .95, u)) * mix(j.trick === 'back flip' ? .5 : .3, 1, at(k, u, CC))); } j.sum = sum.map(v => v / sum[n]); j.made = j.trick; }
+  const turned = u => { const x = clamp(u, 0, 1) * 60, i = Math.min(59, x | 0); return mix(j.sum[i], j.sum[i + 1], x - i); };
+
   const deal = () => { if (!bag.length) { bag = TRICKS.slice(); for (let i = bag.length - 1; i > 0; i--) { const k = Math.random() * (i + 1) | 0; [bag[i], bag[k]] = [bag[k], bag[i]]; } if (bag[0] === last) bag.push(bag.shift()); } return last = bag.shift(); };
   const ready = iy => !j && armed && state === 'play' && iy > .2 && me.speed >= HALF - .1 && !events.roofed();
   function launch(trick) {
-    const f = clamp((me.speed - HALF) / (SPEED_MAX - HALF), 0, 1), h = mix(5.5, 12, f) * (hunt.soft ? .75 : 1), y0 = SURF - 1.5, T = 2 * Math.sqrt(2 * (h + 1.5) / G);
-    trick ||= deal(); j = { t: 0, T, h, f, trick, vy: G * T / 2, vh: me.speed * .78, turns: trick === 'front flip' && f > .8 ? 2 : 1, out: false }; armed = false; count++; me.lean = Math.random() < .5 ? -1 : 1; pose = POSE.dive.slice(); me.p.y = Math.max(me.p.y, y0);
+    const f = clamp((me.speed - HALF) / (SPEED_MAX - HALF), 0, 1), h = mix(5.5, 12, f) * (hunt.soft ? .75 : 1), vy = Math.sqrt(2 * G * (h + SURF - me.p.y)), T = (vy + Math.sqrt(2 * G * (h + 1.8))) / G, vh = me.speed * .78;
+    trick ||= deal(); j = { t: 0, T, h, f, trick, vy, vh, off: me.pitch - Math.atan2(vy, vh), m: Math.random() < .5 ? -1 : 1, late: rand(.012, .03), big: rand(.93, 1.06), seed: rand(TAU), out: false }; armed = false; count++; me.lean = Math.random() < .5 ? -1 : 1;
     air.splash(me.p.x + me.d.x, me.p.z + me.d.z, .75 + f * .35, me.d.x * 8, me.d.z * 8); sound.splash(.7 + f * .3, true); events.leapt?.();
   }
   function fly(dt) {
     j.t += dt; const sx = Math.sin(me.yaw), sz = Math.cos(me.yaw); j.vy -= G * dt; me.p.x += sx * j.vh * dt; me.p.z += sz * j.vh * dt; me.p.y += j.vy * dt;
-    const a = Math.atan2(j.vy, j.vh); me.pitch = clamp(a, -1.15, 1.15); me.d.set(sx * Math.cos(a), Math.sin(a), sz * Math.cos(a));
+    const a = Math.atan2(j.vy, j.vh) + j.off * (1 - smooth(0, .4, j.t)); me.pitch = clamp(a, -1.15, 1.15); me.d.set(sx * Math.cos(a), Math.sin(a), sz * Math.cos(a));
     if (Math.random() < dt * 40) { P.copy(me.p).addScaledVector(me.d, -rand(1, 4)); air.emit(0, P.x + rand(-.4, .4), P.y, P.z + rand(-.4, .4), sx * j.vh * .5, j.vy * .3, sz * j.vh * .5, rand(.08, .2), rand(.4, .9)); }
-    if (j.vy < 0 && me.p.y < SURF - 1.5) { const k = .85 + j.f * .35; air.splash(me.p.x + me.d.x * 1.5, me.p.z + me.d.z * 1.5, k, me.d.x * 6, me.d.z * 6); sound.splash(k, false); me.pitch = clamp(a, -1, 0); me.speed = Math.max(me.speed, 9); j = null; since = 0; }
+    if (j.vy < 0 && me.p.y < SURF - 1.8) { const k = .85 + j.f * .35; air.splash(me.p.x + me.d.x * 1.5, me.p.z + me.d.z * 1.5, k, me.d.x * 6, me.d.z * 6); sound.splash(k, false); me.pitch = clamp(a, -1, 0); me.speed = Math.max(me.speed, 9); q0.copy(player.quaternion); j = null; since = 0; }
   }
   /* called every frame after the diver has moved */
   function after(dt) {
     since += dt; if (!j && !armed && since > .5 && me.p.y < SURF - 4.5) armed = true;
     cam = j ? damp(cam, 1, 10, dt) : since < .3 ? cam : damp(cam, 0, 6, dt); if (cam < .004) cam = 0; wet = Math.max(0, wet - dt * 1.5);
   }
-  /* path angle first, then the trick on top; everything has turned back in time for a clean entry */
+  /* the body follows its path, with the flip and the twist on top; under water it eases from the entry line back into swimming */
   function orient() {
-    if (!j) return; const u = clamp(j.t / j.T, 0, 1), e = smooth(.13, .84, u), path = Math.atan2(j.vy, j.vh), up = j.trick === 'spin' ? smooth(.08, .25, u) * (1 - smooth(.66, .92, u)) : j.trick === 'swan dive' ? .35 * Math.sin(Math.PI * u) : 0;
-    player.quaternion.setFromEuler(eu.set(-mix(path, 1.45, up), me.yaw, me.roll * .4)); const n = TAU * j.turns, x = (a, r) => player.quaternion.multiply(q1.setFromAxisAngle(a, r));
-    if (j.trick === 'front flip') x(X, e * n); else if (j.trick === 'back flip') x(X, -e * n); else if (j.trick === 'spin') x(Z, e * n * 2); else if (j.trick === 'twirl') x(Z, -e * n * 2); else if (j.trick === 'corkscrew') { x(X, e * n); x(Z, e * n); }
+    if (!j) { if (since < .6) player.quaternion.slerp(q0, 1 - smooth(0, .6, since)); return; }
+    if (j.made !== j.trick) prepare();
+    const u = clamp(j.t / j.T, 0, 1), e = turned(u), t = j.trick, bell = Math.sin(Math.PI * u) ** 2, path = Math.atan2(j.vy, j.vh) + j.off * (1 - smooth(0, .4, j.t)), many = j.f > .4 ? 2 : 1;
+    const flip = t === 'front flip' ? -(j.f > .8 ? 2 : 1) : t === 'back flip' ? 1 : t === 'corkscrew' ? -1 : 0, twist = t === 'spin' || t === 'twirl' ? many : t === 'corkscrew' ? 1 : 0;
+    const up = t === 'spin' ? smooth(.04, .32, u) * (1 - smooth(.56, .92, u)) : 0, lift = t === 'swan dive' ? .38 * bell : t === 'twirl' ? .22 * bell : 0;
+    player.quaternion.setFromEuler(eu.set(-(mix(path, 1.42, up) + lift + flip * TAU * e), me.yaw + j.m * .16 * bell, me.roll * mix(1, .4, smooth(0, .3, j.t)) + j.m * .1 * bell - j.m * twist * TAU * e));
+  }
+
+  /* ----- the body: every joint is a small spring -----
+     Heavy parts lead and light parts trail behind and settle, so nothing starts or stops all at once. */
+  const FREQ = [14, 15, 12, 14, 14, 13, 13, 10, 10, 14, 14, 13, 13, 11, 11, 8.5, 8.5], SOFT = [.95, .82, .7, .76, .76, .66, .66, .45, .45, .82, .82, .72, .72, .6, .6, .34, .34], LEAD = .085;
+  const val = new Float32Array(51), vel = new Float32Array(51), aim = new Float32Array(51), swim = new Float32Array(51), was = new Float32Array(51), home = PIV.map((q, i) => bones[i].position.clone());
+  const tip = [V3(0, 0, 0), V3(0, 0, 0)], bend = [0, 0]; let w = 0, prep = 0, fresh = true;
+  /* where the weight sits: [bone, share, point along it] */
+  const MASS = [[0, .16, 0], [1, .36, .3], [2, .08, .26], [3, .03, -.27], [4, .03, -.27], [5, .025, -.28], [6, .025, -.28], [9, .095, -.36], [10, .095, -.36], [11, .035, -.36], [12, .035, -.36], [13, .015, -.7], [14, .015, -.7]], still = V3(0, 0, 0); for (const [i, m, z] of MASS) still.add(v0.set(PIV[i][0], PIV[i][1], PIV[i][2] + z).multiplyScalar(m));
+  const put = (i, x, y, z) => { aim[i * 3] = x; aim[i * 3 + 1] = y; aim[i * 3 + 2] = z; };
+  /* write the pose at time u into aim */
+  function choose(trick, u, m, late, big, seed, life) {
+    const k = tracks[trick], T = j ? j.t : 0, g = c => at(k, u, c), s = -m; put(0, 0, 0, 0); put(1, g(16) * big, g(17) * s, g(18) * s); put(2, g(19) + Math.sin(T * 2.3 + seed) * .04 * life, g(20) * s, g(21) * s);
+    for (const d of [-1, 1]) { const i = d > 0 ? 1 : 0, o = d === m ? 0 : 8, h = u - (o ? late : 0), a = n => at(k, h, o + n), n1 = Math.sin(T * 3.1 + seed + d * 1.3) * life, n2 = Math.sin(T * 4.3 + seed * 2 + d * .9) * life;
+      put(3 + i, a(0) + n1 * .07, -d * (a(1) * big + n2 * .07), -d * a(2)); put(5 + i, a(3) - Math.abs(n1) * .06, 0, 0); put(7 + i, clamp(-vel[(3 + i) * 3] * .05 - vel[(5 + i) * 3] * .03, -.6, .5) - .08 + n2 * .05, clamp(vel[(3 + i) * 3 + 1] * .05, -.45, .45), 0);
+      put(9 + i, a(4) + n2 * .045, -d * a(7), 0); put(11 + i, Math.max(.02, a(5) + n1 * .05), 0, 0); put(13 + i, a(6) + bend[i] * .3, 0, 0); put(15 + i, .05 + bend[i], 0, 0); }
   }
   function limbs(b, dt) {
-    w = j ? damp(w, 1, 14, dt) : damp(w, 0, 4, dt); if (w < .01 || !pose) return;
-    if (j) { const u = j.t / j.T, to = POSE[u < .1 || u > .74 ? 'dive' : SHAPE[j.trick]]; for (let i = 0; i < 9; i++) pose[i] = damp(pose[i], to[i], 13 / Math.max(1, j.T * .6), dt); }
-    const [sx, sy, el, th, kn, an, sp, ne, sd] = pose, set = (i, x, y = 0, z = 0) => { const r = b[i].rotation; r.set(mix(r.x, x, w), mix(r.y, y, w), mix(r.z, z, w)); };
-    set(0, 0); set(1, sp); set(2, ne); for (const d of [-1, 1]) { const i = d > 0 ? 1 : 0; set(3 + i, sx, -d * sy, 0); set(5 + i, el); set(7 + i, 0); set(9 + i, th, -d * sd); set(11 + i, kn); set(13 + i, an); set(15 + i, .06); }
+    for (let i = 0; i < 17; i++) { const r = b[i].rotation; swim[i * 3] = r.x; swim[i * 3 + 1] = r.y; swim[i * 3 + 2] = r.z; }
+    prep = damp(prep, !j && ready(1) && me.pitch > .3 && me.p.y > SURF - 8 ? 1 : 0, 6, dt); const back = since < 1.2, on = j || prep > .02 || back;
+    w = on ? 1 : damp(w, 0, 3, dt);
+    if (w < .01) { if (!fresh) { fresh = true; b.forEach((q, i) => q.position.copy(home[i])); } const k = dt > 0 ? 1 / dt : 0; for (let i = 0; i < 51; i++) { vel[i] = clamp((swim[i] - was[i]) * k, -4, 4); val[i] = was[i] = swim[i]; } w = 0; bend[0] = bend[1] = 0; return; }
+    if (j) choose(j.trick, clamp((j.t + LEAD) / j.T, 0, 1), j.m, j.late, j.big, j.seed, 1 - smooth(.8, .95, j.t / j.T));
+    else if (back) { choose('swan dive', 1, 1, 0, 1, 0, 0); const k = smooth(.08, .95, since); for (let i = 0; i < 51; i++) aim[i] = mix(aim[i], swim[i], k); }
+    else { choose('swan dive', 0, 1, 0, 1, 0, 0); for (let i = 0; i < 51; i++) aim[i] = mix(swim[i], aim[i], i < 9 ? prep * .5 : i < 27 ? prep : 0); } // arms gather ahead while the legs keep kicking
+    const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n; for (let s = 0; s < n; s++) for (let i = 0; i < 51; i++) { const f = FREQ[i / 3 | 0], z = SOFT[i / 3 | 0]; vel[i] += (f * f * (aim[i] - val[i]) - 2 * z * f * vel[i]) * h; val[i] += vel[i] * h; }
+    for (const i of [11, 12]) if (val[i * 3] < 0) { val[i * 3] = 0; vel[i * 3] = Math.max(0, vel[i * 3]); } for (const i of [5, 6]) if (val[i * 3] > .05) { val[i * 3] = .05; vel[i * 3] = Math.min(0, vel[i * 3]); } // knees and elbows only bend one way
+    for (let i = 0; i < 17; i++) { const r = b[i].rotation; r.set(mix(swim[i * 3], val[i * 3], w), mix(swim[i * 3 + 1], val[i * 3 + 1], w), mix(swim[i * 3 + 2], val[i * 3 + 2], w)); was[i * 3] = swim[i * 3]; was[i * 3 + 1] = swim[i * 3 + 1]; was[i * 3 + 2] = swim[i * 3 + 2]; }
+    for (const i of [3, 4]) { const k = smooth(1.2, 2.8, -b[i].rotation.x) * w; b[i].position.copy(home[i]); b[i].position.z += k * .07; b[i].position.x *= 1 - k * .1; } fresh = false; // shoulders rise with the arms
+    b[0].updateMatrixWorld(true);
+    /* turn about the body's real centre of weight, wherever the pose has put it */
+    v0.set(0, 0, 0); for (const [i, m, z] of MASS) v0.addScaledVector(v1.set(0, 0, z).applyMatrix4(b[i].matrixWorld), m); const air_ = j ? smooth(0, .25, j.t) : 1 - smooth(0, .6, since); if (air_ > 0) player.position.addScaledVector(v0.sub(still).applyQuaternion(player.quaternion), -player.scale.x * air_);
+    /* the long fins bend against the air they are swept through */
+    for (const i of [0, 1]) { const M = b[13 + i].matrixWorld; v0.set(0, 0, -1.5).applyMatrix4(M).multiplyScalar(player.scale.x).applyQuaternion(player.quaternion).add(player.position); v1.set(0, 1, 0).transformDirection(M).applyQuaternion(player.quaternion);
+      const v = dt > 0 && j && j.t > dt * 2 ? P.copy(v0).sub(tip[i]).dot(v1) / dt : 0; bend[i] = damp(bend[i], clamp(-v * .035, -.6, .6), 14, dt); tip[i].copy(v0); }
   }
   /* a breath of slow motion at the top */
-  const pace = () => j && !hunt.soft ? 1 - .45 * Math.exp(-(((j.t / j.T - .5) / .2) ** 2)) : 1;
-  const reset = () => { j = null; armed = true; cam = wet = w = 0; since = 9; };
+  const pace = () => j && !hunt.soft ? 1 - .3 * Math.exp(-(((j.t / j.T - .5) / .22) ** 2)) : 1;
+  const reset = () => { j = null; armed = true; cam = wet = w = prep = 0; since = 9; };
   return { ready, launch, fly, after, orient, limbs, pace, reset, TRICKS, soak() { wet = 1; }, get on() { return j; }, get plunge() { return !j && since < .5; }, get cam() { return cam; }, get wet() { return wet; }, get armed() { return armed; }, get count() { return count; } };
 })();
 
