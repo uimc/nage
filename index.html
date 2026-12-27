@@ -16,9 +16,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0d6a86;color:#fff;fon
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 body.playing canvas{cursor:none}
-#cursor{position:fixed;left:0;top:0;width:18px;height:18px;margin:-9px;border:1.5px solid #fff;border-radius:50%;opacity:0;pointer-events:none;transition:opacity .5s}
+#cursor{position:fixed;left:0;top:0;width:18px;height:18px;margin:-9px;border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 4px #04304699,inset 0 0 3px #04304666;opacity:0;pointer-events:none;transition:opacity .5s}
 .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:14px;padding:24px 20px max(9vh,36px);text-align:center;opacity:0;visibility:hidden;transition:opacity 1.2s,visibility 1.2s;background:linear-gradient(#04304600 45%,#043046b0)}
-.screen.on{opacity:1;visibility:visible}#title h1{margin-bottom:auto;margin-top:7vh}
+.screen:not(.on){pointer-events:none}.screen.on{opacity:1;visibility:visible}#title h1{margin-bottom:auto;margin-top:7vh}
 h1,h2{font-weight:400;margin:0;line-height:1.05;text-shadow:0 2px 30px #04304690}
 h1{font-size:clamp(52px,11vw,112px)}
 h2{font-size:42px}
@@ -29,6 +29,7 @@ button:focus-visible{outline:3px solid #ffc2a8;outline-offset:3px}
 #tools{position:fixed;top:12px;right:max(12px,env(safe-area-inset-right));display:flex;gap:4px;opacity:0;pointer-events:none;transition:opacity 1s}
 body.playing #tools{opacity:.2;pointer-events:auto}
 body.playing #tools.awake,body.playing #tools:hover,body.playing #tools:focus-within{opacity:.9}
+body.playing.locked #tools{opacity:0;pointer-events:none}body.playing.locked #tools.awake{opacity:.8}
 #tools button{width:44px;height:44px;border:0;border-radius:50%;background:none;color:#fff;cursor:pointer;padding:10px}
 #tools svg{width:24px;height:24px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #speed{position:fixed;left:50%;bottom:28px;width:120px;height:4px;margin-left:-60px;border-radius:4px;background:#ffffff40;overflow:hidden;opacity:0;transition:opacity .7s;pointer-events:none}
@@ -68,13 +69,13 @@ body.playing #tools.awake,body.playing #tools:hover,body.playing #tools:focus-wi
 <div id="count"><span id="num" aria-hidden="true"></span><span id="said" role="status"></span></div>
 <section id="title" class="screen on">
   <h1>Nagé</h1>
-  <p><span class="mouse">Move the mouse to lead. Scroll up or hold W to swim faster, scroll down or hold S to slow down.</span><span class="touch">Touch to lead. Slide a second finger up to swim faster, down to slow down.</span></p>
+  <p><span class="mouse">Move the mouse to lead. Scroll, or hold W and S, to change speed. Esc pauses and frees the mouse.</span><span class="touch">Touch to lead. Slide a second finger up to swim faster, down to slow down.</span></p>
   <p class="turn">Turn your phone sideways for the best view.</p>
   <button id="begin" disabled>Filling the sea…</button>
 </section>
 <section id="paused" class="screen">
   <h2>Resting</h2>
-  <p><span class="mouse">Mouse leads. W or ↑ faster, S or ↓ slower. M mutes, P pauses.</span><span class="touch">First finger leads. Second finger slides up for faster, down for slower.</span></p>
+  <p><span class="mouse">Mouse leads. Scroll up or W for faster, down or S for slower. M mutes. P or Esc pauses and frees the mouse.</span><span class="touch">First finger leads. Second finger slides up for faster, down for slower.</span></p>
   <p class="turn">Turn your phone sideways for the best view.</p>
   <button id="resume">Keep swimming</button>
   <div class="row">
@@ -1825,27 +1826,37 @@ wake.frustumCulled = false; wake.renderOrder = 7; scene.add(wake); air.under(wak
 /* ---------- input ---------- */
 const input = { x: 0, y: 0, up: new Set(), down: new Set(), steer: null, throttle: null, ty: 0 };
 const canvas = $('c'), aim = e => { const f = v => { const a = Math.abs(v); return a < .06 ? 0 : Math.sign(v) * Math.pow(Math.min(1, (a - .06) / .84), 1.3); }; input.x = f(e.clientX / innerWidth * 2 - 1); input.y = f(1 - e.clientY / innerHeight * 2); };
-const level = () => { input.x = input.y = 0; };
+/* the mouse moves a ring inside a wide oval round the middle of the window: full turn is at its sides, full climb at its top */
+const ZONE = .22, WIDE = 2.2, ptr = { x: 0, y: 0, on: false }, zoneR = () => Math.max(80, Math.min(innerWidth, innerHeight) * ZONE), zoneW = () => Math.min(innerWidth * .42, zoneR() * WIDE);
+const ring = () => { const c = $('cursor').style; c.transform = `translate(${innerWidth / 2 + ptr.x}px,${innerHeight / 2 + ptr.y}px)`; c.opacity = state === 'play' && ptr.on ? .8 : 0; };
+function point(x, y) { const W = zoneW(), R = zoneR(), l = Math.hypot(x / W, y / R), k = l > 1 ? 1 / l : 1, f = v => Math.sign(v) * Math.pow(clamp((Math.abs(v) - .06) / .94, 0, 1), 1.3); ptr.x = x * k; ptr.y = y * k; input.x = f(ptr.x / W); input.y = -f(ptr.y / R); ring(); }
+const mouseAim = e => { ptr.on = true; if (locked) { const c = v => Math.abs(v) > 400 ? 0 : v; point(ptr.x + c(e.movementX), ptr.y + c(e.movementY)); } else point(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2); };
+const level = () => { input.x = input.y = ptr.x = ptr.y = 0; ring(); };
+/* while you swim, the browser keeps the mouse inside the game; Esc or switching away frees it and pauses.
+   Browsers refuse a new lock for a moment after Esc, so a quick return tries once more */
+let locked = false, freedAt = -1e9; const letGo = () => { if (document.pointerLockElement) document.exitPointerLock(); };
+function grab(again = true) { if (COARSE || state !== 'play' || !ptr.on || !canvas.requestPointerLock || document.pointerLockElement) return; const no = () => { if (again && performance.now() - freedAt < 3000) setTimeout(grab, 1400, false); }; try { canvas.requestPointerLock()?.catch?.(no); } catch { no(); } }
+document.addEventListener('pointerlockchange', () => { const was = locked; locked = document.pointerLockElement === canvas; document.body.classList.toggle('locked', locked); if (locked && state !== 'play') letGo(); else if (was && !locked) { freedAt = performance.now(); if (state === 'play') pause(); } });
 canvas.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse') return; e.preventDefault(); wakeTools(e);
+  if (e.pointerType === 'mouse') { if (state === 'play') { mouseAim(e); grab(); } return; } ptr.on = false; ring(); e.preventDefault(); wakeTools(e);
   try { canvas.setPointerCapture(e.pointerId); } catch {}
   if (input.steer === null) { input.steer = e.pointerId; aim(e); } else if (input.throttle === null) { input.throttle = e.pointerId; input.ty = e.clientY; }
 });
 addEventListener('pointermove', e => {
-  if (e.pointerType === 'mouse') { aim(e); const c = $('cursor'); c.style.transform = `translate(${e.clientX}px,${e.clientY}px)`; c.style.opacity = state === 'play' && e.target === canvas ? .55 : 0; wakeTools(e); }
+  if (e.pointerType === 'mouse') { mouseAim(e); if (!locked) wakeTools(e); }
   else if (e.pointerId === input.steer) aim(e);
   else if (e.pointerId === input.throttle) { setCruise(me.cruise + (input.ty - e.clientY) / (innerHeight * .42)); input.ty = e.clientY; }
 });
 const lift = e => { if (e.pointerId === input.steer) { input.steer = null; level(); } if (e.pointerId === input.throttle) input.throttle = null; };
 addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
-document.documentElement.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { level(); $('cursor').style.opacity = 0; } });
+document.documentElement.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !locked) { ptr.on = false; level(); } });
 for (const n of ['touchstart', 'touchmove', 'gesturestart']) canvas.addEventListener(n, e => e.preventDefault(), { passive: false });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 const UP = ['KeyW', 'ArrowUp'], DOWN = ['KeyS', 'ArrowDown'];
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (UP.includes(e.code)) { input.up.add(e.code); e.preventDefault(); } else if (DOWN.includes(e.code)) { input.down.add(e.code); e.preventDefault(); }
-  else if (e.repeat) return;
+  else if (e.repeat || (e.code === 'Escape' && performance.now() - freedAt < 400)) return; // the Esc that freed the mouse has already paused
   else if (e.code === 'KeyM') toggleMute(); else if (e.code === 'KeyP' || e.code === 'Escape') state === 'play' ? pause() : (state === 'pause' || state === 'end') && play();
 });
 addEventListener('keyup', e => { input.up.delete(e.code); input.down.delete(e.code); });
@@ -2098,10 +2109,10 @@ function toggleMute() { sound.muted = !sound.muted; if (sound.ctx) sound.out.gai
 
 /* ---------- states ---------- */
 let state = 'title';
-function play() { state = 'play'; for (const n of ['title', 'paused', 'end']) $(n).classList.remove('on'); document.body.classList.add('playing'); document.activeElement?.blur(); sound.start(); wakeTools(); last = performance.now(); }
-function pause() { if (state !== 'play') return; state = 'pause'; release(); $('paused').classList.add('on'); document.body.classList.remove('playing'); $('cursor').style.opacity = 0; sound.ctx?.suspend(); }
+function play() { state = 'play'; for (const n of ['title', 'paused', 'end']) $(n).classList.remove('on'); document.body.classList.add('playing'); document.activeElement?.blur(); level(); grab(); sound.start(); wakeTools(); last = performance.now(); }
+function pause() { if (state !== 'play') return; state = 'pause'; letGo(); release(); $('paused').classList.add('on'); document.body.classList.remove('playing'); $('cursor').style.opacity = 0; sound.ctx?.suspend(); }
 /* all ten found: the sea drifts on behind the question */
-function finish() { state = 'end'; release(); $('again').hidden = false; $('end').classList.add('on'); document.body.classList.remove('playing'); $('cursor').style.opacity = 0; $('stay').focus({ preventScroll: true }); }
+function finish() { state = 'end'; letGo(); release(); $('again').hidden = false; $('end').classList.add('on'); document.body.classList.remove('playing'); $('cursor').style.opacity = 0; $('stay').focus({ preventScroll: true }); }
 /* a new session: another part of the sea, all ten hidden again */
 function restart() {
   hunt.reset(); jump.reset(); air.clear(); events.reset(); if (PODS[0].sp) { PODS[0].sp.mesh.visible = false; PODS[0].sp = null; } giant.wait = rand(50, 90); me.camS = me.up = undefined; $('again').hidden = true; let r = 0, a = rand(TAU); const x = rand(-4000, 4000), z = rand(-4000, 4000); do { r += 12; a += 1.1; me.p.set(x + Math.cos(a) * r, 0, z + Math.sin(a) * r); } while (Math.abs(regionN(me.p.x, me.p.z)) > .05 && r < 9000);
@@ -2162,7 +2173,7 @@ renderer.setAnimationLoop(now => {
   const dt = Math.min(raw, .05); tick(dt); render(); watchQuality(raw);
 });
 $('begin').disabled = false; $('begin').textContent = 'Dive in';
-window.saltglow = { setDetail, giant, events, jump, air, get detail() { return detail; }, HALF, hunt, restart, tick, sound, scene, camera, player, TYPES, FOOT, PODS, ANIMALS, KINDS, plot, stoneNear, get active() { return active; }, solids, spawnPod, pushOut, FISH, ball, jellies, SPECIES, FP, NF, THREE, pause, packPlants: () => { plantsDirty = true; packPlants(); }, me, input, U, chunks, free, renderer, schools, step, render, height, region, callWhale, get state() { return state; }, get quality() { return q; } };
+window.saltglow = { setDetail, giant, events, jump, air, get detail() { return detail; }, HALF, hunt, restart, tick, sound, scene, camera, player, TYPES, FOOT, PODS, ANIMALS, KINDS, plot, stoneNear, get active() { return active; }, solids, spawnPod, pushOut, FISH, ball, jellies, SPECIES, FP, NF, THREE, pause, packPlants: () => { plantsDirty = true; packPlants(); }, me, input, U, chunks, free, renderer, schools, step, render, height, region, callWhale, ptr, get locked() { return locked; }, get state() { return state; }, get quality() { return q; } };
 </script>
 </body>
 </html>
