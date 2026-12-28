@@ -27,9 +27,15 @@ p{margin:0;max-width:34em;text-wrap:balance;text-shadow:0 1px 12px #043046}
 .screen button:hover{background:#ffc2a8}
 button:focus-visible{outline:3px solid #ffc2a8;outline-offset:3px}
 #tools{position:fixed;top:12px;right:max(12px,env(safe-area-inset-right));display:flex;gap:4px;opacity:0;pointer-events:none;transition:opacity 1s}
-body.playing #tools{opacity:.2;pointer-events:auto}
-body.playing #tools.awake,body.playing #tools:hover,body.playing #tools:focus-within{opacity:.9}
-body.playing.locked #tools{opacity:0;pointer-events:none}body.playing.locked #tools.awake{opacity:.8}
+html:not(.coarse) #tools{display:none}body.playing #tools{opacity:.55;pointer-events:auto}
+#volume{display:flex;align-items:center;gap:12px;min-height:44px;font-size:16px;text-shadow:0 1px 12px #043046}
+#volume output{min-width:3.4em;text-align:left;font-variant-numeric:tabular-nums}
+#vol{-webkit-appearance:none;appearance:none;width:180px;height:44px;margin:0;background:none;cursor:pointer;touch-action:none;--v:100%}
+#vol::-webkit-slider-runnable-track{height:6px;border-radius:6px;background:linear-gradient(90deg,#fff3dc var(--v),#ffffff4d var(--v))}
+#vol::-moz-range-track{height:6px;border-radius:6px;background:linear-gradient(90deg,#fff3dc var(--v),#ffffff4d var(--v))}
+#vol::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:#fff3dc;box-shadow:0 1px 6px #04304699}
+#vol::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:50%;background:#fff3dc;box-shadow:0 1px 6px #04304699}
+#vol:hover::-webkit-slider-thumb{background:#ffc2a8}#vol:hover::-moz-range-thumb{background:#ffc2a8}#vol:focus-visible{outline:3px solid #ffc2a8;outline-offset:2px;border-radius:10px}
 #tools button{width:44px;height:44px;border:0;border-radius:50%;background:none;color:#fff;cursor:pointer;padding:10px}
 #tools svg{width:24px;height:24px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #speed{position:fixed;left:50%;bottom:28px;width:120px;height:4px;margin-left:-60px;border-radius:4px;background:#ffffff40;overflow:hidden;opacity:0;transition:opacity .7s;pointer-events:none}
@@ -63,7 +69,6 @@ body.playing.locked #tools{opacity:0;pointer-events:none}body.playing.locked #to
 <div id="cursor"></div>
 <div id="speed"><i></i></div>
 <div id="tools">
-  <button id="mute" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path id="waves" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg></button>
   <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
 </div>
 <div id="count"><span id="num" aria-hidden="true"></span><span id="said" role="status"></span></div>
@@ -79,6 +84,7 @@ body.playing.locked #tools{opacity:0;pointer-events:none}body.playing.locked #to
   <p class="turn">Turn your phone sideways for the best view.</p>
   <button id="resume">Keep swimming</button>
   <div class="row">
+  <div id="volume"><label for="vol">Volume</label><input id="vol" type="range" min="0" max="100" step="1" value="100"><output id="volsay" for="vol">100%</output></div>
   <div id="detail" role="group" aria-label="Sea detail"><span>Sea detail</span><button>Less</button><button>Medium</button><button>Most</button></div>
   <button id="fx" class="quiet" hidden></button>
   <button id="again" class="quiet" hidden>Restart</button>
@@ -1827,7 +1833,7 @@ canvas.addEventListener('pointerdown', e => {
   if (input.steer === null) { input.steer = e.pointerId; aim(e); } else if (input.throttle === null) { input.throttle = e.pointerId; input.ty = e.clientY; }
 });
 addEventListener('pointermove', e => {
-  if (e.pointerType === 'mouse') { mouseAim(e); if (!locked) wakeTools(e); }
+  if (e.pointerType === 'mouse') mouseAim(e);
   else if (e.pointerId === input.steer) aim(e);
   else if (e.pointerId === input.throttle) { setCruise(me.cruise + (input.ty - e.clientY) / (innerHeight * .42)); input.ty = e.clientY; }
 });
@@ -1839,6 +1845,7 @@ canvas.addEventListener('contextmenu', e => e.preventDefault());
 const UP = ['KeyW', 'ArrowUp'], DOWN = ['KeyS', 'ArrowDown'];
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.id === 'vol' && /^(Arrow|Page|Home|End)/.test(e.code)) return; // these move the slider
   if (UP.includes(e.code)) { input.up.add(e.code); e.preventDefault(); } else if (DOWN.includes(e.code)) { input.down.add(e.code); e.preventDefault(); }
   else if (e.repeat || (e.code === 'Escape' && performance.now() - freedAt < 400)) return; // the Esc that freed the mouse has already paused
   else if (e.code === 'KeyM') toggleMute(); else if (e.code === 'KeyP' || e.code === 'Escape') state === 'play' ? pause() : (state === 'pause' || state === 'end') && play();
@@ -1846,7 +1853,6 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { input.up.delete(e.code); input.down.delete(e.code); });
 const release = () => { input.up.clear(); input.down.clear(); input.steer = input.throttle = null; level(); };
 addEventListener('blur', release);
-let toolTimer; function wakeTools(e) { if (e && (e.clientY > innerHeight * .3 || e.clientX < innerWidth * .55)) return; $('tools').classList.add('awake'); clearTimeout(toolTimer); toolTimer = setTimeout(() => $('tools').classList.remove('awake'), 3000); }
 /* scroll up to swim faster, down to slow down: about twelve notches from slowest to fastest */
 addEventListener('wheel', e => { if (state !== 'play' || e.ctrlKey || !e.deltaY) return; const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1); setCruise(me.cruise - clamp(d, -240, 240) * .0008); }, { passive: true });
 let speedTimer; function setCruise(v) { me.cruise = clamp(v, 0, 1); $('speed').firstElementChild.style.transform = `scaleX(${me.cruise})`; $('speed').style.opacity = .85; clearTimeout(speedTimer); speedTimer = setTimeout(() => $('speed').style.opacity = 0, 1200); }
@@ -2029,11 +2035,11 @@ function updateMood(dt) {
 
 /* ---------- generative sound ---------- */
 const sound = {
-  ctx: null, muted: false, pad: 0, bell: 3,
+  ctx: null, muted: false, vol: 1, get level() { return this.muted ? 0 : .8 * this.vol * this.vol; }, pad: 0, bell: 3,
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    const x = this.ctx = new AC(), out = this.out = x.createGain(), comp = x.createDynamicsCompressor(); out.gain.value = 0; out.gain.setTargetAtTime(this.muted ? 0 : .8, x.currentTime, 1.5); out.connect(comp).connect(x.destination);
+    const x = this.ctx = new AC(), out = this.out = x.createGain(), comp = x.createDynamicsCompressor(); out.gain.value = 0; out.gain.setTargetAtTime(this.level, x.currentTime, 1.5); out.connect(comp).connect(x.destination);
     const buf = (sec, f) => { const n = sec * x.sampleRate | 0, b = x.createBuffer(2, n, x.sampleRate); for (let c = 0; c < 2; c++) f(b.getChannelData(c), n); return b; };
     const verb = x.createConvolver(); verb.buffer = buf(4.5, (d, n) => { let l = 0; for (let i = 0; i < n; i++) { l += (rand(-1, 1) - l) * .35; d[i] = l * Math.pow(1 - i / n, 2.6); } });
     this.tone = x.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.frequency.value = 900; this.wet = x.createGain(); this.wet.gain.value = .9; this.tone.connect(out); this.tone.connect(verb); verb.connect(this.wet).connect(out);
@@ -2089,11 +2095,16 @@ const sound = {
     for (const [m, v] of [[1, .16], [2, .06], [3, .02]]) { const o = x.createOscillator(), g = x.createGain(); o.frequency.setValueAtTime(78 * m, t); o.frequency.linearRampToValueAtTime(118 * m, t + 2.5); o.frequency.linearRampToValueAtTime(70 * m, t + 6); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 1.5); g.gain.linearRampToValueAtTime(0, t + 6.5); o.connect(g).connect(this.air); o.start(t); o.stop(t + 7); }
   }
 };
-function toggleMute() { sound.muted = !sound.muted; if (sound.ctx) sound.out.gain.setTargetAtTime(sound.muted ? 0 : .8, sound.ctx.currentTime, .15); $('mute').setAttribute('aria-pressed', sound.muted); $('waves').setAttribute('d', sound.muted ? 'M16 9.5l5 5M21 9.5l-5 5' : 'M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11'); }
+/* volume: the slider on the pause page, remembered for next time; M mutes and brings back the last level */
+function showVolume() { const v = sound.muted ? 0 : Math.round(sound.vol * 100), say = v ? v + '%' : 'Muted'; vol.value = v; vol.style.setProperty('--v', v + '%'); vol.setAttribute('aria-valuetext', say); volsay.textContent = say; if (sound.ctx) sound.out.gain.setTargetAtTime(sound.level, sound.ctx.currentTime, .08); }
+function toggleMute() { sound.muted = !sound.muted; showVolume(); }
+let hearTimer; vol.oninput = () => { const v = +vol.value / 100; sound.muted = !v; if (v) sound.vol = v; showVolume(); try { localStorage.setItem('nage-volume', v); } catch {}
+  if (state === 'pause' && sound.ctx) { sound.ctx.resume(); clearTimeout(hearTimer); hearTimer = setTimeout(() => { if (state === 'pause') sound.ctx.suspend(); }, 1500); } }; // let the sea be heard while choosing
+try { const s = localStorage.getItem('nage-volume'), v = +s; if (s !== null && v >= 0 && v <= 1) { sound.muted = !v; if (v) sound.vol = v; } } catch {} showVolume();
 
 /* ---------- states ---------- */
 let state = 'title';
-function play() { state = 'play'; for (const n of ['title', 'paused', 'end']) $(n).classList.remove('on'); document.body.classList.add('playing'); document.activeElement?.blur(); level(); grab(); sound.start(); wakeTools(); last = performance.now(); }
+function play() { state = 'play'; for (const n of ['title', 'paused', 'end']) $(n).classList.remove('on'); document.body.classList.add('playing'); document.activeElement?.blur(); level(); grab(); sound.start(); last = performance.now(); }
 function pause() { if (state !== 'play') return; state = 'pause'; letGo(); release(); $('paused').classList.add('on'); document.body.classList.remove('playing'); $('cursor').style.opacity = 0; sound.ctx?.suspend(); }
 /* all ten found: the sea drifts on behind the question */
 function finish() { state = 'end'; letGo(); release(); $('again').hidden = false; $('end').classList.add('on'); document.body.classList.remove('playing'); $('cursor').style.opacity = 0; $('stay').focus({ preventScroll: true }); }
@@ -2104,7 +2115,7 @@ function restart() {
   schools.forEach((s, k) => spawnSchool(s, k, true)); jellies.forEach((j, i) => spawnJelly(j, i, true)); spawnPod(PODS[1], 'reef manta ray', 50); spawnPod(PODS[2], 'bottlenose dolphin', 60); spawnPod(PODS[3], 'green sea turtle', 42); placeBall(true); W = region(me.p.x, me.p.z); updateMood(10); plantsDirty = true; play();
 }
 document.fonts?.load('600 60px Cinzel', 'IVX').catch(() => {}); $('redo').onclick = $('again').onclick = restart;
-$('begin').onclick = $('resume').onclick = $('stay').onclick = play; $('pause').onclick = pause; $('mute').onclick = e => { toggleMute(); e.currentTarget.blur(); };
+$('begin').onclick = $('resume').onclick = $('stay').onclick = play; $('pause').onclick = pause;
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); last = performance.now(); });
 
 /* ---------- picture: soft bloom, vignette, adaptive quality ---------- */
