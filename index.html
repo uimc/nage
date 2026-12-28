@@ -1264,7 +1264,7 @@ const callWhale = (name = 'humpback whale', d = 70) => spawnPod(PODS[0], name, d
 
 /* ---------- the gold hunt: ten treasures, where they hide, the hint, and the reward ---------- */
 const hunt = (() => {
-  const HINT_AFTER = 120, HINT_RISE = 30, APART = COARSE ? 165 : 200, FORGET = 430, TOUCH = 3.2, LEN = 5;
+  const HINT_AFTER = 90, HINT_RISE = 30, APART = COARSE ? 165 : 200, FORGET = 430, TOUCH = 4.2, LEN = 5;
   let soft = CALM; try { if (CALM && localStorage.getItem('swimem-full') === '1') soft = false; } catch {}
   const setSoft = v => { soft = v; document.documentElement.classList.toggle('soft', v); $('fx').textContent = 'Full effects: ' + (v ? 'off' : 'on'); $('fx').setAttribute('aria-pressed', !v); }; $('fx').hidden = !CALM; setSoft(soft);
   $('fx').onclick = () => { setSoft(!soft); try { localStorage.setItem('swimem-full', soft ? '0' : '1'); } catch {} };
@@ -1435,8 +1435,11 @@ const hunt = (() => {
   const levels = (land, x, z) => { const o = [drawn(x, z)]; for (const p of land) if (Math.hypot(x - p.x, z - p.z) < p.R + .1) { const [X, Z] = local(p, x, z); for (const h of p.k.hits(X, Z)) o.push(p.y + h * p.s); } return o.filter(h => h >= o[0]).sort((a, b) => a - b); };
   const inside = (land, x, y, z) => land.some(p => { if (y > p.top || Math.hypot(x - p.x, z - p.z) > p.R) return false; const [X, Z] = local(p, x, z), Y_ = (y - p.y) / p.s; let w = 0; for (const id of p.k.cols.get(Math.floor(X / 2) * 1000 + Math.floor(Z / 2)) || []) { const t = p.k.tris[id], d = (t[3] - t[0]) * (t[8] - t[2]) - (t[6] - t[0]) * (t[5] - t[2]); if (Math.abs(d) < 1e-9) continue; const u = ((X - t[0]) * (t[8] - t[2]) - (t[6] - t[0]) * (Z - t[2])) / d, v = ((t[3] - t[0]) * (Z - t[2]) - (X - t[0]) * (t[5] - t[2])) / d; if (u >= 0 && v >= 0 && u + v <= 1 && t[1] + u * (t[4] - t[1]) + v * (t[7] - t[1]) > Y_) w += Math.sign(t[9]); } return w !== 0; });
   const rocksNear = (x, z, r) => { const o = [], cx = Math.floor(x / CH), cz = Math.floor(z / CH); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of chunks.get((cx + i) + ',' + (cz + j))?.rocks || []) if (Math.hypot(q[0] - x, q[2] - z) < q[3] + r) o.push(q); return o; };
-  /* share of the views around a point that stone blocks */
-  const cover = (land, c) => { let n = 0; for (const e of [-.3, .3]) for (let i = 0; i < 8; i++) { const a = i * .785 + (e > 0 ? .39 : 0); for (let t = 2; t < 11; t += 1.5) { const x = c.x + Math.cos(a) * t, y = c.y + e * t, z = c.z + Math.sin(a) * t; if (stoneNear(x, y, z, .8, land) < .8 || y < height(x, z)) { n++; break; } } } return n / 16; };
+  /* everything that grows near a point, as upright columns [x, foot, z, radius, top, boulder]; null while that stretch of sea is still being built */
+  const SIZE = TYPES.map(t => { const g = t.lod[1].geometry; g.computeBoundingBox(); const b = g.boundingBox; return [Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z), b.max.y]; });
+  const growth = (x, z, r) => { const o = [], cx = Math.floor(x / CH), cz = Math.floor(z / CH); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const s = chunks.get((cx + i) + ',' + (cz + j)); if (!s) return null; s.data.forEach((d, ti) => { const [R, H] = SIZE[ti]; for (let k = 0; k < d.n; k++) { const m = d.m, q = k * 16, dx = m[q + 12] - x, dz = m[q + 14] - z; if (Math.abs(dx) > r + 9 || Math.abs(dz) > r + 9) continue; const w = R * Math.hypot(m[q], m[q + 1], m[q + 2]); if (Math.hypot(dx, dz) < r + w) o.push([m[q + 12], m[q + 13], m[q + 14], w, m[q + 13] + H * Math.hypot(m[q + 4], m[q + 5], m[q + 6]), TYPES[ti].solid && w > 1.2]); } }); } return o; };
+  /* share of the views around a point, from low to steep, that plants, stone or the seabed block; stops counting once it is over the limit */
+  const cover = (land, c, plants, limit) => { let n = 0; const all_ = 36; for (const e of [.15, .5, 1.1]) for (let i = 0; i < 12; i++) { const a = (i + e) * TAU / 12, dx = Math.cos(a), dz = Math.sin(a); let hit = false; for (let t = .8; t < 13 && !hit; t += .8) { const x = c.x + dx * t, y = c.y + e * t, z = c.z + dz * t; hit = y < height(x, z) || plants.some(p => y < p[4] && y > p[1] - .5 && Math.hypot(x - p[0], z - p[2]) < p[3] * .9) || stoneNear(x, y, z, .3, land) < .3; } if (hit && ++n > limit * all_) return 1; } return n / all_; };
   /* a clear lane the diver can swim down to reach it */
   const lane = (land, c, rocks) => { for (const e of [.12, .45, .95]) for (let i = 0; i < 12; i++) { const a = i * TAU / 12, dx = Math.cos(a), dz = Math.sin(a); let ok = true; for (let t = .7; t < 16 && ok; t += .9) { const x = c.x + dx * t, z = c.z + dz * t, y = Math.max(c.y + .9 + t * e, height(x, z) + 2.4, height(x - dx * 3, z - dz * 3) + 2); if (y > SURF - 3 || (t < 1.2 && y - c.y > 2.3) || stoneNear(x, y, z, t > 2 ? 1.6 : 1.15, land) < (t > 2 ? 1.6 : 1.15) || rocks.some(q => Math.hypot(x - q[0], y - q[1], z - q[2]) < q[3] + 1.9)) ok = false; } if (ok) return [dx, e, dz]; } return null; };
   function attempt(cell) {
@@ -1444,13 +1447,14 @@ const hunt = (() => {
     const big = land.filter(p => !p.k.loose && Math.floor(p.x / PLOT) === cell.cx && Math.floor(p.z / PLOT) === cell.cz); let x, z, ref, how;
     if (m < .74 && big.length) {
       const p = big[r() * big.length | 0]; how = 'stone';
-      if (m < .26 && p.k.spots.length) { const q = p.k.spots[r() * p.k.spots.length | 0], X = q[0] + (r() - .5) * 1.4, Z = q[2] + (r() - .5) * 1.4; x = p.x + (X * p.cs + Z * p.sn) * p.s; z = p.z + (-X * p.sn + Z * p.cs) * p.s; ref = p.y + q[1] * p.s; how = 'ledge'; }
-      else { const a = r() * TAU, d = p.R * (.15 + .9 * Math.sqrt(r())); x = p.x + Math.cos(a) * d; z = p.z + Math.sin(a) * d; const l = levels(land, x, z), ok = l.filter((h, i) => (l[i + 1] ?? 99) - h > 5.4); if (!ok.length) return null; ref = ok[r() * ok.length | 0]; }
+      if (m < .3 && p.k.spots.length) { const q = p.k.spots[r() * p.k.spots.length | 0], X = q[0] + (r() - .5) * 1.4, Z = q[2] + (r() - .5) * 1.4; x = p.x + (X * p.cs + Z * p.sn) * p.s; z = p.z + (-X * p.sn + Z * p.cs) * p.s; ref = p.y + q[1] * p.s; how = 'ledge'; }
+      else { const a = r() * TAU, d = p.R * (.15 + .9 * Math.sqrt(r())); x = p.x + Math.cos(a) * d; z = p.z + Math.sin(a) * d; ref = levels(land, x, z).pop(); } // open water above, never under a roof or an overhang
     } else {
-      x = (cell.cx + r()) * PLOT; z = (cell.cz + r()) * PLOT; const rs = rocksNear(x, z, 22).filter(q => q[3] > 1.1), a = r() * TAU; if (rs.length && r() < .8) { const q = rs[r() * rs.length | 0]; x = q[0] + Math.cos(a) * (q[3] + .75); z = q[2] + Math.sin(a) * (q[3] + .75); } else if (noise(x / 19 + 60, z / 19 - 20) < .1) return null;
+      x = (cell.cx + r()) * PLOT; z = (cell.cz + r()) * PLOT; const rs = rocksNear(x, z, 22).filter(q => q[3] > 1.1), a = r() * TAU; if (rs.length && r() < .8) { const q = rs[r() * rs.length | 0]; x = q[0] + Math.cos(a) * (q[3] + .75); z = q[2] + Math.sin(a) * (q[3] + .75); }
       how = 'reef'; ref = drawn(x, z); if (levels(land, x, z).length > 1) return null;
     }
     if (Math.hypot(x - me.p.x, z - me.p.z) < VIEW * .28 || all.some(o => Math.hypot(o.c.x - x, o.c.z - z) < APART)) { cell.tries -= .9; return null; }
+    const plants = growth(x, z, 14); if (!plants) { cell.tries--; return null; } if (plants.some(p => !p[5] && Math.hypot(p[0] - x, p[2] - z) < p[3] + K.R * .6 + .5 && p[4] > ref - .5 && p[1] < ref + 4)) return null; // nothing growing over it
     if (ref > SURF - 10) return null; const rocks = rocksNear(x, z, 18); if (rocks.some(q => Math.hypot(q[0] - x, q[1] - ref, q[2] - z) < q[3] + .4)) return null;
     const surf = (a, b) => { let o = -99; for (const h of levels(land, a, b)) if (h <= ref + 1 && h > o) o = h; return o; }, e = .5;
     v1.set(surf(x - e, z) - surf(x + e, z), 2 * e, surf(x, z - e) - surf(x, z + e)).normalize(); if (v1.y < .75) return null;
@@ -1459,7 +1463,7 @@ const hunt = (() => {
     const pts = K.pts.map(p => p.clone().applyQuaternion(q)); for (const p of pts) { const h = surf(x + p.x, z + p.z); need.push(h - p.y); if (p.y < K.h * .4) { lo = Math.min(lo, h); hi = Math.max(hi, h); } } if (hi - lo > .85) return null;
     const y = need.slice().sort((a, b) => b - a)[Math.floor(share * need.length)]; let up = 0; pts.forEach((p, i) => { up = Math.max(up, y - need[i]); }); if (up < .26) return null;
     const c = V3(0, K.h / 2, 0).applyQuaternion(q).add(v2.set(x, y, z)), top = V3(0, K.h * .85, 0).applyQuaternion(q).add(v2.set(x, y, z)); top.y = Math.max(top.y, surf(top.x, top.z) + .3); if (inside(land, top.x, top.y, top.z) || stoneNear(top.x, top.y, top.z, .25, land) < .25) return null;
-    const hid = cover(land, top); if (how !== 'reef' && (hid < (cell.tries < 14 ? .3 : .12) || hid > .88)) return null;
+    if (levels(land, c.x, c.z).some(h => h > top.y + .5)) return null; const most = how === 'reef' ? .3 : .42, hid = cover(land, top, plants, most); if (hid > most) return null; // easy to see from most sides
     const via = lane(land, v2.set(c.x, Math.max(c.y, surf(c.x, c.z) + .2), c.z), rocks); if (!via) return null;
     bag.shift(); return { k: K, p: V3(x, y, z), q, c, top, via, share, hid, how, up, found: false, ph: r() };
   }
@@ -1470,7 +1474,7 @@ const hunt = (() => {
     if (!bag.length) return;
     const cx = Math.floor(me.p.x / PLOT), cz = Math.floor(me.p.z / PLOT); let best = null, bd = VIEW * .62;
     for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const key = (cx + i) + ',' + (cz + j); let s = cells_.get(key); if (!s) { const r = rng(Math.imul(cx + i, 40503001) ^ Math.imul(cz + j, 27644437) ^ SEED ^ salt); cells_.set(key, s = { cx: cx + i, cz: cz + j, r, want: 1, tries: 0, items: [] }); }
-      if (s.items.length >= s.want || s.tries >= 70) continue; const d = Math.hypot((s.cx + .5) * PLOT - me.p.x, (s.cz + .5) * PLOT - me.p.z); if (d < bd) { bd = d; best = s; } }
+      if (s.items.length >= s.want || s.tries >= 200) continue; const d = Math.hypot((s.cx + .5) * PLOT - me.p.x, (s.cz + .5) * PLOT - me.p.z); if (d < bd) { bd = d; best = s; } }
     if (best) { const it = attempt(best); if (it) { best.items.push(it); all.push(it); poolT = 0; } }
   }
 
@@ -1489,7 +1493,7 @@ const hunt = (() => {
   function update(dt) {
     scatter(); if ((poolT -= dt) < 0 || poolT === 0) { poolT = .25; refresh(); } if (state !== 'play') return;
     if (!rw) seek += dt;
-    for (const it of near) { if (dist(it) > 9) break; if (!it.found && touches(it)) { it.found = true; seek = 0; line.push(it); poolT = 0; } }
+    for (const it of near) { if (dist(it) > 11) break; if (!it.found && touches(it)) { it.found = true; seek = 0; line.push(it); poolT = 0; } }
     // hint
     const s = smooth(HINT_AFTER, HINT_AFTER + HINT_RISE, seek), live = seek >= HINT_AFTER && !rw; target = live ? all.filter(it => !it.found).sort((a, b) => dist(a) - dist(b))[0] || null : null; halo.visible = ghost.visible = !!target; fx.edge.value.z = 0; if (!target) return;
     const beat = Math.pow(.5 + .5 * Math.sin((seek - HINT_AFTER) * 1.9 - 1.57), 2); uHint.value = (.3 + .7 * s) * (.12 + .88 * beat);
