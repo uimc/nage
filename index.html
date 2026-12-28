@@ -1277,40 +1277,21 @@ const hunt = (() => {
   const gem = (g, c, r, col = PALE) => g.ball(c, r, 4, 6, is(col));
   /* closed flat loop of tube */
   const loop = (g, f, n, sides, ra, rb, nrm, col) => { const p = Array.from({ length: n }, (_, i) => f(i / n * TAU)); return g.grid(n, sides, (u, v) => { const i = Math.round(u * n) % n, t = unit(add(p[(i + 1) % n], p[(i + n - 1) % n], -1)), s = unit(cross(t, nrm)), a = v * TAU + .4; return [add(add(p[i], s, Math.cos(a) * ra), nrm, Math.sin(a) * rb), col, g0, m0]; }); };
-  /* a row of teeth set side by side along a dental arch; at(s) gives the point, outward direction and place within the tooth at a distance s from the middle */
-  const teeth = (g, { rx, rz, cz, k, n, y, up }) => {
-    const W_ = [.172, .134, .146, .142, .142, .196, .19].slice(0, n).map(w => w * k), H = [.235, .205, .225, .19, .18, .165, .16], T = [.07, .066, .085, .105, .11, .13, .13], pts = [[0, 0]]; let l = 0;
-    for (let i = 1; i <= 400; i++) { const a = i * .006, b = a - .006; l += Math.hypot((Math.sin(a) - Math.sin(b)) * rx, (Math.cos(a) - Math.cos(b)) * rz); pts.push([l, a]); }
-    const len = W_.reduce((a, b) => a + b, 0), at = s => { const q = Math.abs(s), i = Math.max(1, pts.findIndex(p => p[0] >= q)), a = pts[i][1] * Math.sign(s); let f = 0, c = 0; for (const w of W_) { if (q <= c + w) { f = (q - c) / w; break; } c += w; } return [[Math.sin(a) * rx, 0, Math.cos(a) * rz + cz], unit([Math.sin(a) / rx, 0, Math.cos(a) / rz]), f]; };
-    const sp = v => Math.sign(v) * Math.pow(Math.abs(v), .55);
-    for (const d of [-1, 1]) { let c = 0; W_.forEach((w, i) => { const [p, q] = at(d * (c + w / 2)), h = H[i] * k, t = T[i] * k, f = g.s.length; c += w;
-      g.grid(9, 14, (u, v) => { const a = u * Math.PI, b = v * TAU, r = sp(Math.sin(a)), Y_ = Math.cos(a), low = .5 - .5 * Y_; return [[r * sp(Math.cos(b)) * w * .505 * mix(.84, 1, smooth(0, .6, low)), (sp(Y_) - .55) * h * .645, r * sp(Math.sin(b)) * t * (i < 3 ? mix(1, .55, low) : 1) + (1 - low) * .01 * k], PALE, g0, m0]; });
-      if (up < 0) for (let z = f * 3 + 1; z < g.p.length; z += 3) g.p[z] *= -1;
-      turn(g, f, [p[0] + q[0] * .035 * k, y, p[2] + q[2] * .035 * k], [0, Math.atan2(q[0], q[2]), 0]); }); }
-    return { len, at };
-  };
-  /* turns a solid described by a distance function into a smooth mesh (surface nets) */
-  const carve = (g, f, lo, hi, st, col) => {
-    const n = [0, 1, 2].map(i => Math.ceil((hi[i] - lo[i]) / st) + 1), id = (i, j, k) => (i * n[1] + j) * n[2] + k, val = new Float32Array(n[0] * n[1] * n[2]), cell = new Int32Array(val.length).fill(-1); g.sm++;
-    for (let i = 0; i < n[0]; i++) for (let j = 0; j < n[1]; j++) for (let k = 0; k < n[2]; k++) val[id(i, j, k)] = f(lo[0] + i * st, lo[1] + j * st, lo[2] + k * st);
-    for (let i = 0; i < n[0] - 1; i++) for (let j = 0; j < n[1] - 1; j++) for (let k = 0; k < n[2] - 1; k++) {
-      let m = 0, x = 0, y = 0, z = 0; for (let a = 0; a < 8; a++) for (const b of [1, 2, 4]) { if (a & b) continue; const c = a | b, A = val[id(i + (a & 1), j + (a >> 1 & 1), k + (a >> 2))], B = val[id(i + (c & 1), j + (c >> 1 & 1), k + (c >> 2))]; if (A < 0 === B < 0) continue; const t = A / (A - B); m++; x += (a & 1) + (b === 1 ? t : 0); y += (a >> 1 & 1) + (b === 2 ? t : 0); z += (a >> 2) + (b === 4 ? t : 0); }
-      if (m) { const p = [lo[0] + (i + x / m) * st, lo[1] + (j + y / m) * st, lo[2] + (k + z / m) * st]; cell[id(i, j, k)] = g.v(p, col(...p)); }
-    }
-    for (let i = 1; i < n[0] - 1; i++) for (let j = 1; j < n[1] - 1; j++) for (let k = 1; k < n[2] - 1; k++) { const A = val[id(i, j, k)] < 0; for (const [e, q] of [[id(i + 1, j, k), [id(i, j - 1, k - 1), id(i, j, k - 1), id(i, j, k), id(i, j - 1, k)]], [id(i, j + 1, k), [id(i - 1, j, k - 1), id(i - 1, j, k), id(i, j, k), id(i, j, k - 1)]], [id(i, j, k + 1), [id(i - 1, j - 1, k), id(i, j - 1, k), id(i, j, k), id(i - 1, j, k)]]]) { if (val[e] < 0 === A) continue; const [a, b, c, d] = q.map(v => cell[v]); A ? g.i.push(a, b, c, a, c, d) : g.i.push(a, c, b, a, d, c); } }
-    return g;
-  };
   const MODEL = {
-    dentures() {
-      const g = new Geo();
-      for (const up of [1, -1]) {
-        const o = g.s.length, row = teeth(g, { rx: .62, rz: .8, cz: -.1, k: 1, n: 7, y: 0, up }), L = row.len + .05;
-        g.grid(98, 14, (u, v) => { // gum: full over each root, dipping to a point between the teeth
-          const s = mix(-L, L, u), [p, q, f] = row.at(s), e = Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(s) / L, 10))), sc = Math.sin(Math.PI * f), a = v * TAU, c = Math.cos(a), k = Math.sin(a), out = c * (.15 + (c > 0 ? .026 * sc : 0)) * e, y = .13 + (k > 0 ? k * .19 : k * (.2 - .13 * Math.sqrt(sc))) * e;
-          return [[p[0] + q[0] * out, y * up, p[2] + q[2] * out], DEEP, g0, m0]; });
-        if (up > 0) g.grid(8, 30, (u, v) => { const [p] = row.at(mix(-L, L, v)); return [[p[0] * u, .14 + .19 * (1 - u * u), (p[2] + .1) * u - .1], DEEP, g0, m0]; });
-        turn(g, o, [0, up > 0 ? .69 : .33, 0], [up > 0 ? -.19 : 0, 0, 0]);
-      }
+    angel() { // praying, on the same kind of plinth as the llama
+      const g = new Geo(); box(g, [0, .05, 0], [.98, .1, .8], [0, 0, 0], DEEP); box(g, [0, .13, 0], [.86, .06, .68], [0, 0, 0], PALE);
+      const R = curve([[.15, .36, .3], [.3, .33, .27], [.62, .24, .2], [.9, .18, .145], [1.02, .185, .14], [1.2, .215, .135], [1.31, .17, .11], [1.37, .07, .065], [1.46, .062, .06]], 26);
+      g.grid(26, 40, (u, v) => { const [y, x, z] = R[Math.round(u * 26)], a = v * TAU, k = 1 + .085 * Math.cos(a * 10) * smooth(.95, .3, y); return [[Math.sin(a) * x * k, y, Math.cos(a) * z * k], y > .22 ? GOLD : PALE, g0, m0]; });
+      loop(g, a => [Math.cos(a) * .19, .93 + Math.sin(a) * .012, Math.sin(a) * .155], 18, 6, .022, .03, [0, 1, 0], PALE);
+      for (const d of [-1, 1]) { g.sweep([[d * .035, .93, .15, .02, .02], [d * .06, .78, .19, .02, .016], [d * .05, .6, .235, .018, .014], [d * .05, .59, .235, .003, .003]], 8, 6, is(PALE), ZUP);
+        g.sweep([[d * .17, 1.25, 0, .07, .07], [d * .27, 1.14, .04, .078, .075], [d * .26, 1, .14, .09, .085], [d * .13, 1.08, .24, .085, .08], [d * .075, 1.13, .27, .078, .075], [d * .07, 1.135, .27, .02, .02]], 18, 9, is(GOLD), [0, 1, .3]);
+        g.sweep([[d * .06, 1.11, .27, .035, .035], [d * .02, 1.2, .3, .03, .04], [d * .014, 1.32, .325, .02, .03], [d * .012, 1.36, .33, .004, .004]], 9, 7, is(PALE), ZUP); }
+      g.ball([0, 1.55, .01], [.115, .14, .12], 10, 14, is(PALE)); g.ball([0, 1.585, -.035], [.142, .14, .135], 9, 14, is(DEEP)); gem(g, [0, 1.54, .132], .018); for (const d of [-1, 1]) { box(g, [d * .045, 1.562, .121], [.044, .009, .012], [0, d * .3, d * .16], DARK); g.sweep([[d * .06, 1.68, .06, .03, .03], [d * .125, 1.6, .05, .042, .04], [d * .135, 1.45, 0, .045, .042], [d * .15, 1.33, -.02, .035, .035], [d * .15, 1.29, -.02, .004, .004]], 12, 7, is(DEEP), ZUP); }
+      g.sweep([[0, 1.55, -.14, .016, .016], [0, 1.72, -.2, .014, .014], [0, 1.83, -.15, .014, .014]], 7, 5, is(DEEP), [1, 0, 0]); loop(g, a => [Math.cos(a) * .155, 1.83 + Math.sin(a) * .02, Math.sin(a) * .155 + .005], 22, 7, .02, .02, [0, 1, 0], PALE); // the halo stands on a thin rod
+      const plume = (p, a, L, w, col) => { const f = g.s.length; g.ball([0, 0, 0], [w, L / 2, .016], 9, 8, is(col)); for (let i = f * 3; i < g.p.length; i += 3) { const q = .5 - g.p[i + 1] / L; g.p[i] *= .62 + .6 * q; g.p[i + 2] += q * q * .05; g.p[i + 1] -= L * .46; } turn(g, f, p, [0, 0, a]); };
+      for (const d of [-1, 1]) { const o = g.s.length, bone = curve([[.05, 1.1, 0], [.2, 1.36, 0], [.42, 1.62, 0], [.62, 1.7, 0], [.78, 1.6, 0]], 24), at = s => bone[Math.round(s * 24)];
+        for (const [n, L0, L1, w, z, col] of [[9, .52, .98, .072, -.03, GOLD], [8, .34, .58, .066, .005, DEEP], [7, .2, .32, .06, .035, PALE]]) for (let i = 0; i < n; i++) { const s = i / (n - 1), p = at(s); plume([d * p[0], p[1], z + i * .003], d * mix(.1, .62, s * s), mix(L0, L1, smooth(0, .85, s)), w, col); }
+        g.sweep(bone.filter((_, i) => i % 4 === 0).map((p, i, l) => [d * p[0], p[1], .02, mix(.06, .035, i / (l.length - 1)), .055]), 16, 8, is(PALE), ZUP); g.ball([d * .78, 1.6, .02], .038, 5, 8, is(PALE)); turn(g, o, [0, 0, -.13], [0, d * .74, 0]); }
       return g;
     },
     vase() {
@@ -1320,16 +1301,14 @@ const hunt = (() => {
       for (const d of [-1, 1]) g.sweep([[d * .17, 1.56, 0, .05, .06], [d * .42, 1.64, 0, .05, .06], [d * .6, 1.42, 0, .05, .06], [d * .5, 1.1, 0, .05, .06]], 12, 7, is(PALE), ZUP);
       return g;
     },
-    watch() {
-      const g = new Geo(), n = 17, R1 = .62, R2 = .52;
-      for (let i = 0; i < n; i++) { const a = (i / n) * TAU; if (Math.cos(a) > .8) continue; const y = Math.sin(a) * R1, z = Math.cos(a) * R2 - .1, w = .235 - .035 * (1 - Math.cos(a)), rot = [Math.atan2(-Math.cos(a) * R1, -Math.sin(a) * R2) + Math.PI / 2, 0, 0], L = .195;
-        const f = g.s.length; box(g, [0, 0, 0], [w * .8, L, .1], [0, 0, 0], PALE); for (const d of [-1, 1]) box(g, [d * w * .82, 0, 0], [w * .72, L * .9, .085], [0, 0, 0], GOLD); turn(g, f, [0, y, z], rot); }
-      const f = g.s.length; lathe(g, [[-.1, .01], [-.1, .36], [-.02, .47], [.1, .47], [.15, .43], [.15, .385], [.1, .375], [.1, .01]], 28, 24, (u) => [u > .84 ? DEEP : u > .55 ? PALE : GOLD, g0, m0]);
-      for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, big = i % 3 === 0; box(g, [Math.sin(a) * .3, .115, -Math.cos(a) * .3], [big ? .05 : .026, .03, big ? .12 : .07], [0, -a, 0], PALE); }
-      for (const [a, L, w, h] of [[-1.05, .2, .05, .135], [1.05, .29, .036, .15]]) box(g, [Math.sin(a) * L * .45, h, -Math.cos(a) * L * .45], [w, .022, L], [0, -a, 0], PALE);
-      gem(g, [0, .15, 0], .04); const q = g.s.length; lathe(g, [[0, .01], [0, .06], [.1, .075], [.1, .01]], 5, 8, PALE); turn(g, q, [.46, .02, 0], [0, 0, -Math.PI / 2]);
-      for (const z of [-1, 1]) box(g, [0, -.02, z * .46], [.36, .12, .16], [z * .35, 0, 0], GOLD);
-      turn(g, f, [0, 0, R2 - .04], [Math.PI / 2, 0, 0]); return g;
+    telescope() { // a pirate's spyglass, drawn out to its full length and lying on its side
+      const g = new Geo(), tube = (y0, y1, r, col) => lathe(g, [[y0, r], [mix(y0, y1, .5), r], [y1, r]], 6, 18, col), ring = (y, r, h, col = PALE) => lathe(g, [[y - h, r - .035], [y - h * .8, r], [y + h * .8, r], [y + h, r - .035]], 8, 18, col);
+      tube(.05, .98, .235, DEEP); tube(.95, 1.55, .185, GOLD); tube(1.5, 2.05, .142, GOLD);
+      lathe(g, [[.1, .2], [0, .235], [-.02, .275], [.02, .295], [.12, .29], [.17, .24]], 14, 18, PALE); lathe(g, [[.07, .005], [.05, .12], [.075, .23]], 6, 18, DARK); // front rim and lens
+      ring(.27, .258, .03); ring(.86, .258, .03); ring(.98, .268, .055); ring(1.55, .215, .05); ring(1.12, .198, .018); ring(1.72, .154, .016);
+      for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; gem(g, [Math.sin(a) * .268, .98, Math.cos(a) * .268], .026, DEEP); }
+      lathe(g, [[2.02, .14], [2.06, .185], [2.13, .19], [2.2, .15], [2.21, .08], [2.17, .07], [2.16, .005]], 16, 18, u => [u > .8 ? DARK : PALE, g0, m0]);
+      return turn(g, 0, [0, 0, 0], [0, 0, -Math.PI / 2 - .055]);
     },
     coins() {
       const g = new Geo(), r = rng(8), coin = (pos, rot) => { const f = g.s.length; lathe(g, [[0, .01], [0, .33], [.015, .35], [.075, .35], [.09, .33], [.09, .28], [.065, .27], [.065, .01]], 14, 14, u => [u > .8 ? GOLD : PALE, g0, m0]); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; box(g, [Math.sin(a) * .1, .07, Math.cos(a) * .1], [.055, .05, .16], [0, a, 0], PALE); } turn(g, f, pos, rot); };
@@ -1358,11 +1337,12 @@ const hunt = (() => {
       for (const d of [-1, 1]) for (let i = 0; i < 6; i++) box(g, [mix(-.29, .15, i / 5), .7, d * .295], [.035, .1, .03], [0, 0, 0], PALE);
       loop(g, a => [.435 + Math.cos(a) * .165, 1.17 - Math.cos(a) * .05, Math.sin(a) * .165], 14, 5, .025, .025, [0, 1, 0], PALE); gem(g, [.6, 1.08, 0], .05, PALE); return g;
     },
-    chain() {
-      const g = new Geo(), n = 24, path = a => [Math.sin(a) * .78, .13, Math.cos(a) * (.86 + .1 * Math.cos(a))];
-      for (let i = 0; i < n; i++) { if (i === n / 2) continue; const a = i / n * TAU, p = path(a), t = unit(add(path(a + .02), path(a - .02), -1)), f = g.s.length;
-        loop(g, q => [Math.cos(q) * .168, 0, Math.sin(q) * .142], 14, 7, .072, .078, [0, 1, 0], i % 2 ? GOLD : PALE); turn(g, f, [0, 0, 0], [.5, 0, 0]); turn(g, f, p, [0, Math.atan2(-t[2], t[0]), 0]); }
-      const p = path(Math.PI); box(g, p, [.36, .26, .36], [0, 0, 0], PALE); for (const x of [-.09, 0, .09]) gem(g, [p[0] + x, p[1] + .13, p[2]], .05, DEEP); return g;
+    hook() { // standing on its cuff
+      const g = new Geo(); lathe(g, [[.06, .3], [.02, .4], [0, .44], [.02, .475], [.1, .475], [.14, .44], [.36, .4], [.55, .33], [.68, .2], [.74, .13], [.86, .12]], 34, 22, u => [u < .12 ? DARK : u > .3 && u < .62 ? DEEP : GOLD, g0, m0]); lathe(g, [[.06, .3], [.3, .33], [.5, .2], [.54, .005]], 10, 18, DARK);
+      for (const [y, r, q] of [[.17, .44, .026], [.5, .355, .026], [.74, .145, .034], [.84, .13, .028]]) loop(g, a => [Math.cos(a) * r, y, Math.sin(a) * r], 22, 6, q, q, [0, 1, 0], PALE);
+      for (let i = 0; i < 9; i++) { const a = i / 9 * TAU; g.ball([Math.sin(a) * .418, .33, Math.cos(a) * .418], .042, 5, 7, is(PALE)); }
+      g.sweep([[0, .78, 0, .1, .1], [.03, .96, 0, .1, .1], [.24, 1.14, 0, .1, .1], [.45, 1.36, 0, .1, .1], [.44, 1.66, 0, .098, .098], [.2, 1.88, 0, .092, .092], [-.12, 1.88, 0, .08, .08], [-.36, 1.68, 0, .058, .058], [-.42, 1.4, 0, .03, .03], [-.36, 1.2, 0, .003, .003]], 44, 10, u => [u > .8 ? PALE : GOLD, g0, m0], ZUP);
+      return g;
     },
     chalice() {
       const g = new Geo(); lathe(g, [[0, .02], [0, .44], [.05, .45], [.1, .36], [.17, .14], [.3, .075], [.42, .08], [.5, .15], [.57, .15], [.65, .08], [.74, .1], [.82, .28], [1, .43], [1.28, .47], [1.5, .5], [1.54, .49], [1.5, .455], [1.2, .42], [.98, .34], [.88, .01]], 38, 16, u => [u > .8 ? DEEP : GOLD, g0, m0]);
@@ -1376,29 +1356,21 @@ const hunt = (() => {
       for (const y of [.04, .34]) loop(g, a => [Math.cos(a) * (.665 + y * .16), y, Math.sin(a) * (.665 + y * .16)], 32, 6, .042, .042, [0, 1, 0], PALE);
       for (let i = 0; i < n; i++) { const a = i / n * TAU, b = a + Math.PI / n; g.ball([Math.sin(a) * .8, .98, Math.cos(a) * .8], .085, 6, 8, is(PALE)); g.ball([Math.sin(a) * .7, .19, Math.cos(a) * .7], [.085, .085, .085], 4, 6, is(PALE)); g.ball([Math.sin(b) * .7, .19, Math.cos(b) * .7], .05, 4, 6, is(DEEP)); g.ball([Math.sin(a) * .755, .6, Math.cos(a) * .755], .045, 4, 6, is(PALE)); } return g;
     },
-    skull() { // sculpted as one solid: rounded brain case, brow, cheekbones and jaw, with the sockets carved out
-      const g = new Geo(), ell = (x, y, z, c, r) => { const a = (x - c[0]) / r[0], b = (y - c[1]) / r[1], d = (z - c[2]) / r[2], k = Math.hypot(a, b, d); return k * (k - 1) / (Math.hypot(a / r[0], b / r[1], d / r[2]) || 1e-6); };
-      const rod = (x, y, z, a, b, r) => { const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], t = clamp(((x - a[0]) * e[0] + (y - a[1]) * e[1] + (z - a[2]) * e[2]) / (e[0] ** 2 + e[1] ** 2 + e[2] ** 2), 0, 1); return Math.hypot(x - a[0] - e[0] * t, y - a[1] - e[1] * t, z - a[2] - e[2] * t) - r; };
-      const join = (a, b, k) => { const q = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - q * q * k * .25; }, cut = (a, b, k) => -join(-a, b, k);
-      const eye = (x, y, z) => ell(x, y + (x - .24) * .28, z, [.225, .035, .64], [.15, .145, .3]), nose = (x, y, z) => Math.min(ell(x, y, z, [.055, -.235, .66], [.062, .085, .17]), ell(x, y, z, [.02, -.15, .66], [.042, .1, .17]));
-      const body = (X, y, z) => {
-        const x = Math.abs(X); let d = join(ell(x, y, z, [0, .36, -.16], [.6, .55, .7]), ell(x, y, z, [0, .33, .18], [.51, .42, .43]), .15);
-        d = join(d, ell(x, y, z, [0, -.2, .34], [.34, .36, .3]), .14); d = join(d, rod(x, y, z, [.05, .2, .6], [.42, .19, .42], .075), .09); d = join(d, rod(x, y, z, [.43, .18, .4], [.46, -.1, .36], .075), .07); d = join(d, rod(x, y, z, [0, .12, .57], [0, -.04, .66], .045), .07);
-        d = join(d, rod(x, y, z, [.25, -.19, .52], [.46, -.13, .34], .1), .09); d = join(d, rod(x, y, z, [.46, -.12, .34], [.55, -.05, -.1], .066), .08);
-        d = cut(d, ell(x, y, z, [.8, .16, .14], [.2, .2, .22]), .1); d = cut(d, eye(x, y, z), .035); d = cut(d, nose(x, y, z), .02);
-        let j = join(rod(x, y, z, [0, -.88, .5], [.17, -.86, .43], .095), rod(x, y, z, [.17, -.86, .43], [.43, -.62, .0], .1), .08); j = join(j, rod(x, y, z, [0, -.77, .47], [.26, -.74, .22], .085), .07); j = join(j, ell(x, y, z, [.46, -.4, -.05], [.085, .34, .17]), .09);
-        return join(d, j, .03);
-      };
-      carve(g, body, [-.76, -1.06, -.98], [.76, 1.12, .82], COARSE ? .056 : .042, (x, y, z) => { x = Math.abs(x); return mixC(GOLD, DARK, 1 - smooth(.002, .024, Math.min(eye(x, y, z), nose(x, y, z)))); });
-      g.ball([0, -.57, .26], [.19, .13, .24], 8, 12, is(DARK));
-      for (const up of [1, -1]) teeth(g, { rx: .265, rz: .33, cz: .26, k: .54, n: 5, y: up > 0 ? -.45 : -.7, up }); return g;
+    bottle() { // a rolled message resting on the inside of a corked glass bottle, which lies on its side
+      const g = new Geo(), L = 1.04, r1 = .215, turns = 2.7, sheet = 40;
+      g.grid(sheet, 10, (u, v) => { const a = u * turns * TAU + 1.1, r = mix(.055, r1, u), e = (v - .5) * 2, x = e * (L / 2 + .012 * Math.sin(a * 2.3) + .03 * (1 - u)), k = r * (1 + .05 * Math.pow(Math.abs(e), 6)); return [[x, Math.cos(a) * k, Math.sin(a) * k], u < .6 ? DEEP : Math.abs(e) > .9 ? PALE : GOLD, g0, m0]; });
+      for (const x of [-.055, .055]) loop(g, a => [x, Math.cos(a) * (r1 + .004), Math.sin(a) * (r1 + .004)], 20, 5, .013, .03, [1, 0, 0], DEEP); g.ball([0, .13, r1 * .84], [.075, .075, .035], 5, 10, is(DARK)); g.ball([0, .13, r1 * .84 + .025], [.04, .04, .022], 4, 5, is(PALE));
+      turn(g, 0, [.68, -.4 + r1 + .02, 0], [.35, 0, 0]);
+      const cork = g.s.length; lathe(g, [[1.86, .005], [1.86, .1], [1.9, .117], [2.1, .122], [2.27, .15], [2.3, .13], [2.3, .005]], 14, 12, [.62, .5, .42]); turn(g, cork, [0, 0, 0], [0, 0, -Math.PI / 2]);
+      const s = g.glass = new Geo(); lathe(s, [[.1, .005], [.07, .16], [0, .31], [.02, .38], [.12, .402], [.65, .405], [1.18, .4], [1.38, .35], [1.55, .21], [1.68, .142], [1.95, .134], [1.97, .175], [2.02, .185], [2.09, .178], [2.11, .135]], 46, 20, PALE); turn(s, 0, [0, 0, 0], [0, 0, -Math.PI / 2]);
+      return g;
     }
   };
   /* name, size of the longest side, how far it may lean, how it is held up to the camera */
-  const THINGS = [['dentures', 1.55, .05, .35, [.1, 0, 0]], ['vase', 2, .2, .75, [.12, 0, 0]], ['watch', 1.05, .1, .45, [.1, 0, 0]], ['coins', 1.75, 0, .08, [.62, 0, 0]], ['trident', 4, .25, .55, [0, 0, .28]], ['llama', 1.9, .08, .3, [.05, 0, 0]], ['chain', 2.1, .05, .3, [1.35, 0, 0]], ['chalice', 1.75, .95, 1.3, [.15, 0, 0]], ['crown', 1.6, .12, .5, [.3, 0, 0]], ['skull', 1.5, .05, .35, [.05, 0, 0]]].map(([name, size, l0, l1, hold]) => {
-    const geo = MODEL[name]().done(); geo.computeBoundingBox(); const b = geo.boundingBox, d = b.getSize(V3()), k = size / Math.max(d.x, d.y, d.z), c = b.getCenter(V3()); geo.translate(-c.x, -b.min.y, -c.z); geo.scale(k, k, k); geo.computeBoundingBox(); geo.computeBoundingSphere();
+  const THINGS = [['angel', 1.95, .03, .14, [.08, 0, 0]], ['vase', 2, .2, .75, [.12, 0, 0]], ['telescope', 2.1, 0, .16, [.1, 0, .42]], ['coins', 1.75, 0, .08, [.62, 0, 0]], ['trident', 4, .25, .55, [0, 0, .28]], ['llama', 1.9, .08, .3, [.05, 0, 0]], ['hook', 1.7, .1, .5, [.12, 0, 0]], ['chalice', 1.75, .95, 1.3, [.15, 0, 0]], ['crown', 1.6, .12, .5, [.3, 0, 0]], ['bottle', 2.1, 0, .14, [.1, 0, .42]]].map(([name, size, l0, l1, hold]) => {
+    const g = MODEL[name](), gold = g.done(), glass = g.glass ? g.glass.done() : null, geo = glass || gold; geo.computeBoundingBox(); const b = geo.boundingBox.clone(); if (glass) { gold.computeBoundingBox(); b.union(gold.boundingBox); } const d = b.getSize(V3()), k = size / Math.max(d.x, d.y, d.z), c = b.getCenter(V3()); for (const q of glass ? [gold, glass] : [gold]) { q.translate(-c.x, -b.min.y, -c.z); q.scale(k, k, k); q.computeBoundingBox(); q.computeBoundingSphere(); }
     const h = d.y * k, a = geo.attributes.position, pts = [], q = Math.max(1, Math.floor(a.count / 90)); let R = 0; for (let i = 0; i < a.count; i++) R = Math.max(R, Math.hypot(a.getX(i), a.getY(i) - h / 2, a.getZ(i))); for (let i = 0; i < a.count; i += q) pts.push(V3(a.getX(i), a.getY(i), a.getZ(i)));
-    return { name, geo, h, R, pts, l0, l1, hold: new THREE.Quaternion().setFromEuler(new THREE.Euler(...hold)) };
+    return { name, geo: gold, glass, h, R, pts, l0, l1, hold: new THREE.Quaternion().setFromEuler(new THREE.Euler(...hold)) };
   });
 
   /* ----- gold: facets that catch the light even in deep blue water ----- */
@@ -1410,7 +1382,13 @@ const hunt = (() => {
     vec3 c=vCol*env; ${show ? 'gl_FragColor=vec4(c*(1.+uHot),1.);' : 'gl_FragColor=vec4(lit(vCol*vec3(.8,.46,.09),vRel,n,c*.62,.9,0.),1.);'} }`;
   const add_ = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
   const goldMat = mat(VS(false), FS(false), { uHot: { value: 0 } }, { side: THREE.DoubleSide }), hot = { value: 0 };
-  const pool = Array.from({ length: COARSE ? 8 : 14 }, () => { const m = new THREE.Mesh(THINGS[0].geo, goldMat); m.visible = false; scene.add(m); return m; });
+  /* clear glass: nearly invisible face on, bright along the edges, with small glints */
+  const glassGeo = THINGS.find(q => q.glass).glass, GS = show => `varying vec3 vRel,vCol,vN; void main(){ ${show ? 'mat3 R=mat3(viewMatrix); vec3 HI=normalize(vec3(-.35,.6,.72));' : 'mat3 R=mat3(1.); vec3 HI=SUN;'}
+    vec3 V=normalize(vRel),f=normalize(cross(dFdx(vRel),dFdy(vRel))),n=normalize(vN); if(dot(f,V)>0.) f=-f; if(dot(n,V)>0.) n=-n; n=normalize(mix(n,f,.35)); vec3 r=R*reflect(V,n);
+    float fr=pow(clamp(1.+dot(n,V),0.,1.),2.2),sp=pow(max(dot(r,HI),0.),42.)+.35*exp(-pow((r.y-.55)*9.,2.))*smoothstep(-.2,.5,r.z*HI.z+r.x*HI.x); vec3 c=vec3(.55,.9,.92)*(.25+.55*fr)+vec3(1.,.97,.88)*sp;
+    gl_FragColor=vec4(${show ? 'c' : 'lit(vec3(.3,.5,.5),vRel,n,c*1.15,.5,0.)'},clamp(${show ? '.07+.62*fr' : '.17+.85*fr'}+sp*.8,0.,.94)); }`;
+  const shell = show => { const m = new THREE.Mesh(glassGeo, mat(VS(show), GS(show), {}, { transparent: true, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = show ? 29 : 7; m.frustumCulled = !show; m.visible = false; return m; };
+  const pool = Array.from({ length: COARSE ? 8 : 14 }, () => { const m = new THREE.Mesh(THINGS[0].geo, goldMat); m.add(shell(false)); m.visible = false; scene.add(m); return m; });
   const STAR = `float star(vec2 q){ q=abs(q)*2.; float r=length(q); return (exp(-r*r*26.)+.55*exp(-q.x*22.)*exp(-q.y*4.5)+.55*exp(-q.y*22.)*exp(-q.x*4.5))*(1.-smoothstep(.75,1.,r)); }`;
 
   /* the slight spark on every treasure: hidden by whatever stands in front of it */
@@ -1457,11 +1435,13 @@ const hunt = (() => {
     const plants = growth(x, z, 14); if (!plants) { cell.tries--; return null; } if (plants.some(p => !p[5] && Math.hypot(p[0] - x, p[2] - z) < p[3] + K.R * .6 + .5 && p[4] > ref - .5 && p[1] < ref + 4)) return null; // nothing growing over it
     if (ref > SURF - 10) return null; const rocks = rocksNear(x, z, 18); if (rocks.some(q => Math.hypot(q[0] - x, q[1] - ref, q[2] - z) < q[3] + .4)) return null;
     const surf = (a, b) => { let o = -99; for (const h of levels(land, a, b)) if (h <= ref + 1 && h > o) o = h; return o; }, e = .5;
-    v1.set(surf(x - e, z) - surf(x + e, z), 2 * e, surf(x, z - e) - surf(x, z + e)).normalize(); if (v1.y < .75) return null;
+    v1.set(surf(x - e, z) - surf(x + e, z), 2 * e, surf(x, z - e) - surf(x, z + e)).normalize(); if (v1.y < (K.name === 'angel' ? .93 : .75)) return null;
     // lean it, then sink it until the wanted share of it is under the ground
-    const la = r() * TAU, lean = mix(K.l0, K.l1, r()), q = new THREE.Quaternion().setFromUnitVectors(Y, v1).multiply(q1.setFromAxisAngle(v2.set(Math.cos(la), 0, Math.sin(la)), lean)).multiply(q1.setFromAxisAngle(Y, r() * TAU)), need = [], share = K.name === 'chain' ? .16 + r() * .12 : .16 + r() * .17; let lo = 99, hi = -99;
+    const la = r() * TAU, lean = mix(K.l0, K.l1, r()), q = new THREE.Quaternion().setFromUnitVectors(Y, v1).multiply(q1.setFromAxisAngle(v2.set(Math.cos(la), 0, Math.sin(la)), lean)).multiply(q1.setFromAxisAngle(Y, r() * TAU)), need = [], share = K.glass ? .1 + r() * .05 : .16 + r() * .17; let lo = 99, hi = -99;
     const pts = K.pts.map(p => p.clone().applyQuaternion(q)); for (const p of pts) { const h = surf(x + p.x, z + p.z); need.push(h - p.y); if (p.y < K.h * .4) { lo = Math.min(lo, h); hi = Math.max(hi, h); } } if (hi - lo > .85) return null;
-    const y = need.slice().sort((a, b) => b - a)[Math.floor(share * need.length)]; let up = 0; pts.forEach((p, i) => { up = Math.max(up, y - need[i]); }); if (up < .26) return null;
+    let y = need.slice().sort((a, b) => b - a)[Math.floor(share * need.length)], up = 0;
+    if (K.name === 'angel') y = Math.min(...[-.47, .47].flatMap(a => [-.38, .38].map(b => { v2.set(a, .07, b).applyQuaternion(q); return surf(x + v2.x, z + v2.z) - v2.y; }))); // only the plinth settles into the sand
+    if (K.h < .8 && K.R > 1) for (const s of [-.85, -.45, .45, .85]) { v2.set(s * K.R, .06, 0).applyQuaternion(q); const gap = y + v2.y - surf(x + v2.x, z + v2.z); if (gap > .14 || gap < -.34) return null; } // long things lie flat along their whole length pts.forEach((p, i) => { up = Math.max(up, y - need[i]); }); if (up < .26) return null;
     const c = V3(0, K.h / 2, 0).applyQuaternion(q).add(v2.set(x, y, z)), top = V3(0, K.h * .85, 0).applyQuaternion(q).add(v2.set(x, y, z)); top.y = Math.max(top.y, surf(top.x, top.z) + .3); if (inside(land, top.x, top.y, top.z) || stoneNear(top.x, top.y, top.z, .25, land) < .25) return null;
     if (levels(land, c.x, c.z).some(h => h > top.y + .5)) return null; const most = how === 'reef' ? .3 : .42, hid = cover(land, top, plants, most); if (hid > most) return null; // easy to see from most sides
     const via = lane(land, v2.set(c.x, Math.max(c.y, surf(c.x, c.z) + .2), c.z), rocks); if (!via) return null;
@@ -1483,7 +1463,7 @@ const hunt = (() => {
   const dist = it => it.c.distanceTo(me.p);
   function refresh() {
     near = all.filter(it => !it.found && dist(it) < VIEW).sort((a, b) => dist(a) - dist(b)); sparkW.fill(0);
-    pool.forEach((m, i) => { const it = near[i]; m.visible = !!it; if (!it) { sparkP.set([0, -999, 0], i * 3); return; } m.geometry = it.k.geo; m.position.copy(it.p); m.quaternion.copy(it.q); sparkP.set([it.top.x, it.top.y + .1, it.top.z], i * 3); sparkW[i] = it.ph; });
+    pool.forEach((m, i) => { const it = near[i]; m.visible = !!it; if (!it) { sparkP.set([0, -999, 0], i * 3); return; } m.geometry = it.k.geo; m.children[0].visible = !!it.k.glass; m.position.copy(it.p); m.quaternion.copy(it.q); sparkP.set([it.top.x, it.top.y + .1, it.top.z], i * 3); sparkW[i] = it.ph; });
     sparkGeo.attributes.position.needsUpdate = sparkGeo.attributes.aW.needsUpdate = true;
   }
   function touches(it) {
@@ -1497,14 +1477,14 @@ const hunt = (() => {
     // hint
     const s = smooth(HINT_AFTER, HINT_AFTER + HINT_RISE, seek), live = seek >= HINT_AFTER && !rw; target = live ? all.filter(it => !it.found).sort((a, b) => dist(a) - dist(b))[0] || null : null; halo.visible = ghost.visible = !!target; fx.edge.value.z = 0; if (!target) return;
     const beat = Math.pow(.5 + .5 * Math.sin((seek - HINT_AFTER) * 1.9 - 1.57), 2); uHint.value = (.3 + .7 * s) * (.12 + .88 * beat);
-    v1.copy(target.c).sub(camera.position); v1.setLength(Math.min(v1.length(), 320)).add(camera.position); haloGeo.attributes.position.setXYZ(0, v1.x, v1.y, v1.z); haloGeo.attributes.position.needsUpdate = true; ghost.geometry = target.k.geo; ghost.position.copy(target.p); ghost.quaternion.copy(target.q);
+    v1.copy(target.c).sub(camera.position); v1.setLength(Math.min(v1.length(), 320)).add(camera.position); haloGeo.attributes.position.setXYZ(0, v1.x, v1.y, v1.z); haloGeo.attributes.position.needsUpdate = true; ghost.geometry = target.k.glass || target.k.geo; ghost.position.copy(target.p); ghost.quaternion.copy(target.q);
     v1.copy(target.c).applyMatrix4(camera.matrixWorldInverse); const th = Math.tan(camera.fov * Math.PI / 360), w = -v1.z, X = v1.x / (th * camera.aspect), Y_ = v1.y / th; if (w > .1 && Math.abs(X) < w && Math.abs(Y_) < w) return;
     const l = Math.hypot(X, w < 0 ? Y_ * .4 : Y_) || 1; fx.edge.value.set(X / l, (w < 0 ? Y_ * .4 : Y_) / l, uHint.value * .5);
   }
 
   /* ----- the reward ----- */
   const fx = { flash: { value: 0 }, ring: { value: new THREE.Vector2(0, 0) }, tint: { value: 0 }, edge: { value: V3() }, asp: { value: 1 } };
-  const prize = new THREE.Mesh(THINGS[0].geo, mat(VS(true), FS(true), { uHot: hot }, { side: THREE.DoubleSide })); prize.frustumCulled = false; prize.visible = false; scene.add(prize);
+  const prize = new THREE.Mesh(THINGS[0].geo, mat(VS(true), FS(true), { uHot: hot }, { side: THREE.DoubleSide })); prize.frustumCulled = false; prize.visible = false; prize.add(shell(true)); scene.add(prize);
   const uT = { value: -1 }, uBig = { value: 0 }, uTo = { value: new THREE.Vector2() }, uRay = { value: 0 }, SN = COARSE ? 750 : 1500;
   const rays = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat(`varying vec2 vU; void main(){ vU=position.xy; vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.); p.z=-p.w+(p.z+p.w)*.02; gl_Position=p; }`,
     `varying vec2 vU; uniform float uT,uRay; void main(){ float r=length(vU),a=atan(vU.y,vU.x),t=uT*.55; if(r>1.) discard; float s=pow(.5+.5*sin(a*7.+t)*sin(a*5.-t*1.3),2.2)+.55*pow(.5+.5*sin(a*13.-t*.8),5.); gl_FragColor=vec4((vec3(1.,.63,.14)*s*pow(1.-r,1.5)*.75+vec3(1.,.74,.3)*exp(-r*r*9.)*.6)*uRay,1.); }`, { uT, uRay }, add_)); rays.frustumCulled = false; rays.visible = false; rays.renderOrder = 28; scene.add(rays);
@@ -1524,13 +1504,13 @@ const hunt = (() => {
   const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), mid = V3();
   function reward(dt) { // runs on real time, after the camera has moved
     gild = Math.max(0, gild - dt / 1.6); fx.asp.value = camera.aspect;
-    if (!rw && line.length) { const it = line.shift(), big = (count + 1) % 10 === 0; rw = { it, t: 0, done: false }; prize.geometry = it.k.geo; prize.visible = rays.visible = dust.visible = true; uBig.value = big ? 1 : 0; sound.find(big); }
+    if (!rw && line.length) { const it = line.shift(), big = (count + 1) % 10 === 0; rw = { it, t: 0, done: false }; prize.geometry = it.k.geo; prize.children[0].visible = !!it.k.glass; prize.visible = rays.visible = dust.visible = true; uBig.value = big ? 1 : 0; sound.find(big); }
     if (rw) {
-      const t = rw.t += dt, k = rw.it.k, d = 6, h = Math.tan(camera.fov * Math.PI / 360) * d, fit = Math.min(h * .5, h * camera.aspect * .62) / k.R * (k.name === 'trident' ? 1.25 : k.name === 'watch' ? .72 : 1), pull = smooth(.3, 1.1, t), take = Math.pow(clamp((t - 3.3) / .8, 0, 1), 2);
+      const t = rw.t += dt, k = rw.it.k, d = 6, h = Math.tan(camera.fov * Math.PI / 360) * d, fit = Math.min(h * .5, h * camera.aspect * .62) / k.R * (k.name === 'trident' ? 1.25 : k.name === 'telescope' || k.name === 'bottle' ? 1.12 : 1), pull = smooth(.3, 1.1, t), take = Math.pow(clamp((t - 3.3) / .8, 0, 1), 2);
       camera.updateMatrixWorld(); mid.set(0, 0, -d).applyMatrix4(camera.matrixWorld);
       const s = mix(mix(1, fit, pull * (1 + .22 * Math.sin(pull * Math.PI))), .02, take), spin = smooth(.3, 1, t) * .5 + Math.max(0, t - .5) * (TAU / 3.1) + take * 9;
       v1.lerpVectors(rw.it.c, mid, pull); v1.y += Math.sin(clamp(t / .5, 0, 1) * Math.PI) * .3 * (1 - pull); if (take > 0) { v1.lerpVectors(mid, me.p, take); v2.set(Math.sin(take * 9), Math.cos(take * 9) - 1 + take, 0).multiplyScalar(1.1 * take * (1 - take) * 2).applyQuaternion(camera.quaternion); v1.add(v2); }
-      qb.copy(camera.quaternion).multiply(qa.setFromAxisAngle(v2.set(1, 0, 0), .14)); if (k.name === 'chain') qb.multiply(qa.setFromAxisAngle(Y, spin)).multiply(k.hold); else qb.multiply(k.hold).multiply(qa.setFromAxisAngle(Y, spin)); prize.quaternion.copy(rw.it.q).slerp(qb, pull); prize.scale.setScalar(s); v2.set(0, -k.h / 2 * s, 0).applyQuaternion(prize.quaternion); prize.position.copy(v1).add(v2); prize.visible = t < 4.12;
+      qb.copy(camera.quaternion).multiply(qa.setFromAxisAngle(v2.set(1, 0, 0), .14)); qb.multiply(k.hold).multiply(qa.setFromAxisAngle(Y, spin)); prize.quaternion.copy(rw.it.q).slerp(qb, pull); prize.scale.setScalar(s); v2.set(0, -k.h / 2 * s, 0).applyQuaternion(prize.quaternion); prize.position.copy(v1).add(v2); prize.visible = t < 4.12;
       hot.value = .15 + .5 * Math.exp(-t * 2.2) + take * .8; uT.value = t; uRay.value = smooth(.35, 1.1, t) * (1 - smooth(3.3, 3.9, t)) * (soft ? .8 : 1); rays.position.copy(v1).addScaledVector(v2.set(0, 0, -1).applyQuaternion(camera.quaternion), 3); rays.quaternion.copy(camera.quaternion); rays.scale.setScalar(h * 2.1);
       v2.copy(me.p).project(camera); uTo.value.set(clamp(v2.x, -.9, .9), clamp(v2.y, -.9, .9));
       fx.flash.value = soft ? .34 * smooth(0, .45, t) * (1 - smooth(.45, 1.7, t)) : (t < .07 ? t / .07 : Math.exp(-(t - .07) * 4.2)) * (.8 + uBig.value * .15) + (t > 4.1 ? .16 * Math.exp(-(t - 4.1) * 5) : 0);
