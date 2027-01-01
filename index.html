@@ -9,7 +9,7 @@
 <meta name="description" content="A calm, endless underwater swim in your browser. Explore coral reefs, kelp forests and sunken ruins, meet whales and mantas, and find ten hidden treasures.">
 <link rel="canonical" href="https://dive.mc.vg/">
 <meta property="og:type" content="website"><meta property="og:url" content="https://dive.mc.vg/"><meta property="og:title" content="Deep Dive"><meta property="og:description" content="A calm, endless underwater swim in your browser."><meta property="og:image" content="https://dive.mc.vg/preview.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A diver in an orange helmet and flippers swimming over a coral reef"><meta name="twitter:card" content="summary_large_image"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Shrikhand&family=Tenor+Sans&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Tenor+Sans&display=swap">
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#0d6a86;color:#fff;font:17px/1.55 "Tenor Sans",Optima,Candara,sans-serif;overscroll-behavior:none}
@@ -20,13 +20,7 @@ body.playing canvas{cursor:none}
 .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:14px;padding:24px 20px max(9vh,36px);text-align:center;opacity:0;visibility:hidden;transition:opacity 1.2s,visibility 1.2s;background:linear-gradient(#04304600 45%,#043046b0)}
 .screen:not(.on){pointer-events:none}.screen.on{opacity:1;visibility:visible}#title h1{margin-bottom:auto;margin-top:7vh}
 h1,h2{font-weight:400;margin:0;line-height:1.05;text-shadow:0 2px 30px #04304690}
-h1{font:400 clamp(58px,13vw,156px)/1.1 Shrikhand,"Cooper Black",Georgia,serif;text-shadow:0 .03em 0 #0a5f7c,0 .05em .3em #043046a0}
-@media (orientation:portrait){h1{font-size:clamp(54px,17vw,156px)}}
-h1 span{display:inline-block}h1 b{display:inline-block;white-space:nowrap;font-weight:400}
-h1 i{display:inline-block;font-style:normal;animation:swell 6s calc(var(--i)*-.55s) linear infinite}
-@keyframes swell{0%,100%{transform:translateY(0) rotate(4deg)}12.5%{transform:translateY(.05em) rotate(2.8deg)}25%{transform:translateY(.07em) rotate(0)}37.5%{transform:translateY(.05em) rotate(-2.8deg)}50%{transform:translateY(0) rotate(-4deg)}62.5%{transform:translateY(-.05em) rotate(-2.8deg)}75%{transform:translateY(-.07em) rotate(0)}87.5%{transform:translateY(-.05em) rotate(2.8deg)}}
-.screen:not(.on) h1 i{animation-play-state:paused}
-@media (prefers-reduced-motion:reduce){h1 i{animation-play-state:paused}}
+h1{font-size:clamp(52px,11vw,112px)}
 h2{font-size:42px}
 p{margin:0;max-width:34em;text-wrap:balance;text-shadow:0 1px 12px #043046}
 .screen button{font:inherit;font-size:19px;color:#0a3f55;background:#fff3dc;border:0;border-radius:999px;padding:12px 38px;min-height:48px;margin-top:6px;cursor:pointer;transition:background .2s}
@@ -66,7 +60,7 @@ html:not(.coarse) #tools{display:none}body.playing #tools{opacity:.55;pointer-ev
 #detail button:hover{background:#ffffff40}#detail button[aria-pressed=true]{color:#0a3f55;background:#fff3dc}
 .turn{display:none}
 @media (orientation:portrait){.coarse .turn{display:block;font-size:16px}}
-@media (max-height:520px){.screen{gap:8px;padding:12px max(20px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}#title h1{margin-top:3vh;font-size:clamp(48px,27vh,108px)}h2{font-size:32px}p{font-size:16px;line-height:1.4;max-width:44em}.screen button{margin-top:2px}#speed{bottom:14px}}
+@media (max-height:520px){.screen{gap:8px;padding:12px max(20px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}#title h1{margin-top:3vh;font-size:clamp(48px,24vh,96px)}h2{font-size:32px}p{font-size:16px;line-height:1.4;max-width:44em}.screen button{margin-top:2px}#speed{bottom:14px}}
 #fail{justify-content:center;background:#0b4a63}
 @media (prefers-reduced-motion:reduce){.screen,#tools,#speed{transition:none}}
 </style>
@@ -80,7 +74,7 @@ html:not(.coarse) #tools{display:none}body.playing #tools{opacity:.55;pointer-ev
 </div>
 <div id="count"><span id="num" aria-hidden="true"></span><span id="said" role="status"></span></div>
 <section id="title" class="screen on">
-  <h1 aria-label="Deep Dive"><span aria-hidden="true"><b><i style="--i:0">D</i><i style="--i:1">e</i><i style="--i:2">e</i><i style="--i:3">p</i></b> <b><i style="--i:5">D</i><i style="--i:6">i</i><i style="--i:7">v</i><i style="--i:8">e</i></b></span></h1>
+  <h1>Deep Dive</h1>
   <p><span class="mouse">Move the mouse to lead. Scroll, or hold W and S, to change speed. Esc pauses and frees the mouse.</span><span class="touch">Touch anywhere and slide a little to steer. Slide a second finger up to swim faster, down to slow down.</span><span class="stick">Left stick leads. Right trigger swims faster, left trigger slower. The menu button pauses. Press <span class="pa">A</span> to dive in.</span></p>
   <p class="turn">Turn your phone sideways for the best view.</p>
   <button id="begin" disabled>Filling the sea…</button>
