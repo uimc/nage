@@ -49,7 +49,8 @@ html:not(.coarse) #tools{display:none}body.playing #tools{opacity:.55;pointer-ev
 @keyframes pop{0%{transform:scale(.2);opacity:0}45%{transform:scale(1.5);opacity:1}100%{transform:none}}
 @keyframes glow{0%{opacity:0;transform:scale(.3)}25%{opacity:1}100%{opacity:0;transform:scale(1.5)}}
 #said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.touch,.coarse .mouse{display:none}.coarse .touch{display:inline}
+.touch,.coarse .mouse,.stick,.pad .mouse,.pad.coarse .touch{display:none}.coarse .touch,.pad .stick{display:inline}
+.pad .screen :focus{outline:3px solid #ffc2a8;outline-offset:3px}.pad #detail button:focus{position:relative;z-index:1}
 .soft #count.pop #num{animation:none}.screen .quiet{font-size:16px;color:#fff;background:#ffffff26;padding:8px 24px;min-height:44px}.screen .quiet:hover{background:#ffffff40}.screen .quiet[hidden]{display:none}
 .row{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px 12px}
 #detail{display:flex;align-items:center;gap:4px;border:0;margin:0;padding:0;font-size:16px;text-shadow:0 1px 12px #043046}
@@ -74,13 +75,13 @@ html:not(.coarse) #tools{display:none}body.playing #tools{opacity:.55;pointer-ev
 <div id="count"><span id="num" aria-hidden="true"></span><span id="said" role="status"></span></div>
 <section id="title" class="screen on">
   <h1>Nagé</h1>
-  <p><span class="mouse">Move the mouse to lead. Scroll, or hold W and S, to change speed. Esc pauses and frees the mouse.</span><span class="touch">Touch anywhere and slide a little to steer. Slide a second finger up to swim faster, down to slow down.</span></p>
+  <p><span class="mouse">Move the mouse to lead. Scroll, or hold W and S, to change speed. Esc pauses and frees the mouse.</span><span class="touch">Touch anywhere and slide a little to steer. Slide a second finger up to swim faster, down to slow down.</span><span class="stick">Left stick leads. Right trigger swims faster, left trigger slower. The menu button pauses. Press <span class="pa">A</span> to dive in.</span></p>
   <p class="turn">Turn your phone sideways for the best view.</p>
   <button id="begin" disabled>Filling the sea…</button>
 </section>
 <section id="paused" class="screen">
   <h2>Resting</h2>
-  <p><span class="mouse">Mouse leads. Scroll up or W for faster, down or S for slower. M mutes. P or Esc pauses and frees the mouse.</span><span class="touch">Touch anywhere and slide a little to steer. Second finger slides up for faster, down for slower.</span></p>
+  <p><span class="mouse">Mouse leads. Scroll up or W for faster, down or S for slower. M mutes. P or Esc pauses and frees the mouse.</span><span class="touch">Touch anywhere and slide a little to steer. Second finger slides up for faster, down for slower.</span><span class="stick">Left stick leads. Right trigger for faster, left trigger for slower. Here, move with the stick or arrows, <span class="pa">A</span> chooses and <span class="pb">B</span> goes back to the sea.</span></p>
   <p class="turn">Turn your phone sideways for the best view.</p>
   <button id="resume">Keep swimming</button>
   <div class="row">
@@ -1836,7 +1837,7 @@ canvas.addEventListener('pointerdown', e => {
   if (input.steer === null) { input.steer = e.pointerId; hold.x = e.clientX; hold.y = e.clientY; aim(e); } else if (input.throttle === null) { input.throttle = e.pointerId; input.ty = e.clientY; }
 });
 addEventListener('pointermove', e => {
-  if (e.pointerType === 'mouse') mouseAim(e);
+  if (e.pointerType === 'mouse') { if (!pad.steering) mouseAim(e); }
   else if (e.pointerId === input.steer) aim(e);
   else if (e.pointerId === input.throttle) { setCruise(me.cruise + (input.ty - e.clientY) / (innerHeight * .42)); input.ty = e.clientY; }
 });
@@ -1858,6 +1859,46 @@ const release = () => { input.up.clear(); input.down.clear(); input.steer = inpu
 addEventListener('blur', release);
 /* scroll up to swim faster, down to slow down: about twelve notches from slowest to fastest */
 addEventListener('wheel', e => { if (state !== 'play' || e.ctrlKey || !e.deltaY) return; const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1); setCruise(me.cruise - clamp(d, -240, 240) * .0008); }, { passive: true });
+/* ---------- game controller ---------- */
+const pad = (() => {
+  const html = document.documentElement, DEAD = .16; let was = [], steering = false, dirWas = '', wait = 0, used = null, shown = false;
+  const names = g => { const ps = /054c|playstation|dualshock|dualsense/i.test(g.id); document.querySelectorAll('.pa').forEach(e => e.textContent = ps ? '✕' : 'A'); document.querySelectorAll('.pb').forEach(e => e.textContent = ps ? '○' : 'B'); };
+  const show = (v, g) => { if (v && g) names(g); shown = v; html.classList.toggle('pad', v); };
+  const value = (g, i) => { const b = g.buttons[i]; return b ? Math.max(b.value || 0, b.pressed ? .01 : 0) : 0; };
+  /* the controller that is being used: the one that last moved, or else the first */
+  const find = () => { let list = []; try { list = [...(navigator.getGamepads?.() || [])].filter(g => g && g.connected !== false && g.axes.length > 1); } catch {} return list.find(g => g.index !== used && (Math.hypot(g.axes[0], g.axes[1]) > .5 || g.buttons.some(b => b.pressed))) || list.find(g => g.index === used) || list[0]; };
+  /* menus: step to the nearest control in that direction */
+  const screen_ = () => document.querySelector('.screen.on');
+  const items = s => [...s.querySelectorAll('button,input')].filter(e => !e.disabled && e.offsetWidth);
+  function move(s, dx, dy) {
+    const all = items(s), at = all.includes(document.activeElement) ? document.activeElement : null; if (!at) { all[0]?.focus({ preventScroll: true }); return; }
+    if (at.id === 'vol' && dx) { at.value = +at.value + dx * 5; at.dispatchEvent(new Event('input')); return; }
+    const a = at.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2; let best = null, bd = 1e9;
+    for (const e of all) { if (e === at) continue; const b = e.getBoundingClientRect(), x = b.left + b.width / 2 - ax, y = b.top + b.height / 2 - ay, along = x * dx + y * dy, side = Math.abs(x * dy) + Math.abs(y * dx); if (along < 8 || (dx && side > 30)) continue; const d = along + side * (dx ? 2 : .5); if (d < bd) { bd = d; best = e; } }
+    best?.focus({ preventScroll: true });
+  }
+  function poll(dt) {
+    const g = find(); if (!g) { if (steering) { steering = false; level(); } if (shown) { show(false); was = []; if (used !== null && state === 'play') pause(); used = null; } return; }
+    if (used !== g.index) { used = g.index; was = g.buttons.map(() => true); show(true, g); } // what is already held down does not count as a press
+    const down = g.buttons.map(b => b.pressed || b.value > .5), hit = i => down[i] && !was[i], x = g.axes[0] || 0, y = g.axes[1] || 0, l = Math.hypot(x, y), menu = hit(9), yes = hit(0), no = hit(1), mute = hit(3); was = down;
+    if (mute) toggleMute();
+    if (state === 'play') {
+      dirWas = 'held'; if (menu) { pause(); return; }
+      if (l > DEAD) { const k = Math.pow(Math.min(1, (l - DEAD) / (.95 - DEAD)), 1.4) / l; if (!steering) { ptr.on = false; level(); } steering = true; input.x = x * k; input.y = -y * k; } else if (steering) { steering = false; level(); }
+      const soft = v => v < .06 ? 0 : v, go = soft(value(g, 7)) - soft(value(g, 6)) + (down[12] ? 1 : 0) - (down[13] ? 1 : 0); if (go) setCruise(me.cruise + clamp(go, -1, 1) * dt * .5);
+      return;
+    }
+    steering = false; const s = screen_(); if (!s || s.id === 'fail') return;
+    if (!items(s).includes(document.activeElement)) items(s)[0]?.focus({ preventScroll: true }); // something is always highlighted; repeats until the page has faded in far enough to accept it
+    if (menu || (no && state !== 'title')) { if (!$('begin').disabled) play(); return; }
+    if (yes) { const all = items(s), e = document.activeElement; if (!all.includes(e)) all[0]?.click(); else if (e.id !== 'vol') e.click(); return; }
+    const X = down[15] || x > .6 ? 1 : down[14] || x < -.6 ? -1 : 0, Y = X ? 0 : down[13] || y > .6 ? 1 : down[12] || y < -.6 ? -1 : 0, dir = X || Y ? X + ',' + Y : '';
+    if (!dir) { dirWas = ''; return; } if (dirWas === 'held') return; if (dir !== dirWas) { dirWas = dir; wait = .38; move(s, X, Y); } else if ((wait -= dt) < 0) { wait = .11; move(s, X, Y); }
+  }
+  /* some browsers only allow sound after a key, click or touch, not after a controller button */
+  for (const n of ['pointerdown', 'keydown']) addEventListener(n, () => { if ((state === 'play' || state === 'end') && sound.ctx?.state === 'suspended') sound.ctx.resume(); });
+  return { poll, get steering() { return steering; } };
+})();
 let speedTimer; function setCruise(v) { me.cruise = clamp(v, 0, 1); $('speed').firstElementChild.style.transform = `scaleX(${me.cruise})`; $('speed').style.opacity = .85; clearTimeout(speedTimer); speedTimer = setTimeout(() => $('speed').style.opacity = 0, 1200); }
 
 /* ---------- the swimmer ---------- */
@@ -2167,11 +2208,11 @@ jellies.forEach((j, i) => spawnJelly(j, i, true)); spawnPod(PODS[1], 'reef manta
 step(0); { const was = []; scene.traverse(o => { if (o === scene) return; was.push([o, o.visible, o.count, o.frustumCulled]); o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && !o.count) o.count = 1; }); render(); U.uAir.value = 1; render(); U.uAir.value = 0; for (const [o, v, c, f] of was) { o.visible = v; o.frustumCulled = f; if (c !== undefined) o.count = c; } }
 let last = performance.now();
 renderer.setAnimationLoop(now => {
-  const raw = (now - last) / 1000; last = now; if (state === 'pause' || raw <= 0) return;
+  const raw = (now - last) / 1000; last = now; pad.poll(Math.min(Math.max(raw, 0), .05)); if (state === 'pause' || raw <= 0) return;
   const dt = Math.min(raw, .05); tick(dt); render(); watchQuality(raw);
 });
 $('begin').disabled = false; $('begin').textContent = 'Dive in';
-window.saltglow = { setDetail, giant, events, jump, air, get detail() { return detail; }, HALF, hunt, restart, tick, sound, scene, camera, player, TYPES, FOOT, PODS, ANIMALS, KINDS, plot, stoneNear, get active() { return active; }, solids, spawnPod, pushOut, FISH, ball, jellies, SPECIES, FP, NF, THREE, pause, packPlants: () => { plantsDirty = true; packPlants(); }, me, input, U, chunks, free, renderer, schools, step, render, height, region, callWhale, ptr, get locked() { return locked; }, get state() { return state; }, get quality() { return q; } };
+window.saltglow = { setDetail, giant, events, jump, air, get detail() { return detail; }, HALF, hunt, restart, tick, sound, scene, camera, player, TYPES, FOOT, PODS, ANIMALS, KINDS, plot, stoneNear, get active() { return active; }, solids, spawnPod, pushOut, FISH, ball, jellies, SPECIES, FP, NF, THREE, pause, packPlants: () => { plantsDirty = true; packPlants(); }, me, input, U, chunks, free, renderer, schools, step, render, height, region, callWhale, ptr, pad, get locked() { return locked; }, get state() { return state; }, get quality() { return q; } };
 </script>
 </body>
 </html>
