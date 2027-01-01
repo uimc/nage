@@ -51,7 +51,7 @@ html:not(.coarse) #tools{display:none}body.playing #tools{opacity:.55;pointer-ev
 #said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .touch,.coarse .mouse,.stick,.pad .mouse,.pad.coarse .touch{display:none}.coarse .touch,.pad .stick{display:inline}
 .pad .screen :focus{outline:3px solid #ffc2a8;outline-offset:3px}.pad #detail button:focus{position:relative;z-index:1}
-.soft #count.pop #num{animation:none}.screen .quiet{font-size:16px;color:#fff;background:#ffffff26;padding:8px 24px;min-height:44px}.screen .quiet:hover{background:#ffffff40}.screen .quiet[hidden]{display:none}
+.soft #count.pop #num{animation:none}.screen .quiet{font-size:16px;color:#fff;background:#ffffff26;padding:8px 24px;min-height:44px}.screen .quiet:hover{background:#ffffff40}.screen .quiet[hidden]{display:none}#flip[aria-pressed=true]{color:#0a3f55;background:#fff3dc}
 .row{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px 12px}
 #detail{display:flex;align-items:center;gap:4px;border:0;margin:0;padding:0;font-size:16px;text-shadow:0 1px 12px #043046}
 #detail span{margin-right:8px}
@@ -87,6 +87,7 @@ html:not(.coarse) #tools{display:none}body.playing #tools{opacity:.55;pointer-ev
   <div class="row">
   <div id="volume"><label for="vol">Volume</label><input id="vol" type="range" min="0" max="100" step="1" value="100"><output id="volsay" for="vol">100%</output></div>
   <div id="detail" role="group" aria-label="Sea detail"><span>Sea detail</span><button>Less</button><button>Medium</button><button>Most</button></div>
+  <button id="flip" class="quiet" aria-pressed="false">Invert up/down: off</button>
   <button id="fx" class="quiet" hidden></button>
   <button id="again" class="quiet" hidden>Restart</button>
   </div>
@@ -1825,6 +1826,10 @@ const ZONE = .22, WIDE = 2.2, ptr = { x: 0, y: 0, on: false }, zoneR = () => Mat
 const ring = () => { const c = $('cursor').style; c.transform = `translate(${innerWidth / 2 + ptr.x}px,${innerHeight / 2 + ptr.y}px)`; c.opacity = state === 'play' && ptr.on ? .8 : 0; };
 function point(x, y) { const W = zoneW(), R = zoneR(), l = Math.hypot(x / W, y / R), k = l > 1 ? 1 / l : 1, f = v => Math.sign(v) * Math.pow(clamp((Math.abs(v) - .06) / .94, 0, 1), 1.3); ptr.x = x * k; ptr.y = y * k; input.x = f(ptr.x / W); input.y = -f(ptr.y / R); ring(); }
 const mouseAim = e => { ptr.on = true; if (locked) { const c = v => Math.abs(v) > 400 ? 0 : v; point(ptr.x + c(e.movementX), ptr.y + c(e.movementY)); } else point(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2); };
+/* up and down the other way round, remembered for next time; every way of steering passes through this */
+let flipY = 1; const setFlip = on => { flipY = on ? -1 : 1; $('flip').textContent = 'Invert up/down: ' + (on ? 'on' : 'off'); $('flip').setAttribute('aria-pressed', on); };
+try { setFlip(localStorage.getItem('nage-invert') === '1'); } catch { setFlip(false); }
+$('flip').onclick = () => { setFlip(flipY > 0); try { localStorage.setItem('nage-invert', flipY < 0 ? '1' : '0'); } catch {} };
 const level = () => { input.x = input.y = ptr.x = ptr.y = 0; ring(); };
 /* while you swim, the browser keeps the mouse inside the game; Esc or switching away frees it and pauses.
    Browsers refuse a new lock for a moment after Esc, so a quick return tries once more */
@@ -1874,7 +1879,7 @@ const pad = (() => {
     const all = items(s), at = all.includes(document.activeElement) ? document.activeElement : null; if (!at) { all[0]?.focus({ preventScroll: true }); return; }
     if (at.id === 'vol' && dx) { at.value = +at.value + dx * 5; at.dispatchEvent(new Event('input')); return; }
     const a = at.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2; let best = null, bd = 1e9;
-    for (const e of all) { if (e === at) continue; const b = e.getBoundingClientRect(), x = b.left + b.width / 2 - ax, y = b.top + b.height / 2 - ay, along = x * dx + y * dy, side = Math.abs(x * dy) + Math.abs(y * dx); if (along < 8 || (dx && side > 30)) continue; const d = along + side * (dx ? 2 : .5); if (d < bd) { bd = d; best = e; } }
+    for (const e of all) { if (e === at) continue; const b = e.getBoundingClientRect(), x = b.left + b.width / 2 - ax, y = b.top + b.height / 2 - ay, along = x * dx + y * dy, side = Math.abs(x * dy) + Math.abs(y * dx); if (along < 8 || (dx && side > 30)) continue; const d = along + side * (dx ? 2 : .1); if (d < bd) { bd = d; best = e; } }
     best?.focus({ preventScroll: true });
   }
   function poll(dt) {
@@ -2015,7 +2020,7 @@ const jump = (() => {
 
 function updatePlayer(dt) { me.step = me.speed * dt * 1.4;
   const T = U.uTime.value, title = state === 'title' || state === 'end';
-  const ix = title ? Math.sin(T * .16) * .28 : input.x, iy = title ? Math.sin(T * .23) * .16 : jump.plunge ? Math.min(input.y, -.75) : input.y; // the dive after a leap carries the diver down
+  const ix = title ? Math.sin(T * .16) * .28 : input.x, iy = title ? Math.sin(T * .23) * .16 : jump.plunge ? Math.min(input.y * flipY, -.75) : input.y * flipY; // the dive after a leap carries the diver down
   if (!title && (input.up.size || input.down.size)) setCruise(me.cruise + ((input.up.size ? 1 : 0) - (input.down.size ? 1 : 0)) * dt * .42);
   me.speed = damp(me.speed, mix(SPEED_MIN, SPEED_MAX, Math.pow(me.cruise, 1.25)), 1.6, dt); me.slow = me.speed < 8 ? me.slow + dt : 0;
   me.turn = damp(me.turn, ix * (1.05 + me.speed * .012), 3.2, dt); me.yaw -= me.turn * dt;
